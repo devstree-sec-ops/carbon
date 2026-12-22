@@ -6,6 +6,7 @@ Set up Ubuntu VMs:
 | --- | --- | --- |
 | Server, with `sudo` | `sudo carbon install all` | Installs git, Node.js, PM2, pnpm, nginx (+ certbot) and PostgreSQL with the latest scripts from this repo |
 | Server, as `ubuntu` | `carbon clone` | Clones every app repo into its path, on its branch |
+| The server's repo | `carbon nginx` | Creates the nginx config of every project with a `domain` |
 | AWS CloudShell | `carbon aws setup` | Creates the CodeDeploy bucket, roles, application, one group and one deploy role per repo |
 
 Every command is safe to run again: it skips what exists and never deletes anything.
@@ -57,20 +58,22 @@ It has one example of each type:
 | `web` | `nextjs-pm2` | 3000 |
 | `api-server` | `node-pm2` | 4000 |
 
-Add a `[[repo]]` block for every project. Use the same file on the server and in CloudShell.
-It holds no passwords, tokens or AWS keys.
+Add a `[[repo]]` block for every project. Keep the file in the server's own private repo, next to its `nginx` folder.
+Use the same file on the server and in CloudShell. It holds no passwords, tokens or AWS keys.
 
 <details>
 <summary>Optional fields</summary>
 
 | Section | Field | Default |
 | --- | --- | --- |
+| `[server]` | `repo` | none; the server's own repo, gets a deploy role too |
 | `[server]` | `codedeploy_app` | The server's `name` |
 | `[aws]` | `bucket` | `devstree-codedeploy-<account_id>-<region>` |
 | `[aws]` | `retention_days` | `30` |
 | `[aws]` | `service_role` | `CodeDeployServiceRole` |
 | `[aws]` | `ec2_role` | `DevstreeDevEC2Role`, only used if the server has no role yet |
 | `[aws]` | `role_prefix` | `gh-deploy` |
+| `[[repo]]` | `domain` | none; `carbon nginx` creates its site |
 | `[[repo]]` | `node_version` | The server's Node.js |
 | `[[repo]]` | `auth` | `token`; `ssh` uses your SSH keys |
 | `[[repo]]` | `deploy` | `true`; `false` clones only |
@@ -114,9 +117,30 @@ Then clone:
 carbon clone
 ```
 
-## 3. Set up CodeDeploy (AWS CloudShell)
+## 3. Create the nginx config (server's repo)
 
-Upload the same `carbon.toml` to CloudShell. The dry run reads AWS and prints every change, but changes nothing:
+Give a project a `domain` in `carbon.toml`, then run this in the server's repo:
+
+```bash
+carbon nginx
+```
+
+It creates the HTTPS config of each new domain. Existing files are never changed, so edit them freely.
+Point DNS at the server, then commit and push. The deploy gets the certificate and turns the site on.
+
+## 4. Set up CodeDeploy (AWS CloudShell)
+
+Get `carbon.toml` from the server's repo. Change the first line to yours, and use a token that can read it:
+
+```bash
+REPO=devstree-owner/dev-server
+read -rsp 'GitHub token: ' T; echo
+curl -fsSL -H "Authorization: Bearer $T" -H "Accept: application/vnd.github.raw+json" \
+  "https://api.github.com/repos/$REPO/contents/carbon.toml?ref=main" -o carbon.toml
+unset T
+```
+
+The dry run reads AWS and prints every change, but changes nothing:
 
 ```bash
 carbon aws setup --dry-run

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs nginx and certbot from Ubuntu's own packages. Run as root (carbon install nginx).
 # Safe to re-run: installed packages are kept, and the nginx config is never touched;
-# it comes from the server's nginx repo (devstree-development-001-nginx) via CI/CD.
+# it comes from the server's own repo via CI/CD.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
@@ -13,8 +13,7 @@ say() { printf '\n==> %s\n' "$*"; }
 
 say "packages"
 apt-get update -qq
-# python3-certbot-dns-route53: the dev1 wildcard certificate (DNS check through Route 53)
-apt-get install -y -qq nginx certbot python3-certbot-dns-route53 >/dev/null
+apt-get install -y -qq nginx certbot >/dev/null
 
 say "Let's Encrypt webroot"
 # the nginx repo serves /.well-known/acme-challenge/ from here (snippets/acme-challenge.conf)

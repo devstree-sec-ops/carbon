@@ -21,6 +21,7 @@ var rootCmd = &cobra.Command{
 
   On the server, as ubuntu:     carbon clone
   On the server, as root:       sudo carbon install all
+  In the server's repo:         carbon nginx
   In AWS CloudShell:            carbon aws setup
 
 The server, its AWS account and its repos are described in one file, carbon.toml.`,

@@ -1,6 +1,7 @@
 [server]
 name       = "dev-server"
 user       = "ubuntu"
+repo       = "devstree-owner/dev-server"
 private_ip = "172.31.0.10"
 
 [aws]
@@ -15,6 +16,7 @@ path          = "/home/ubuntu/project/admin-panel"
 type          = "static"
 static_src    = "dist"
 static_target = "/var/www/html/admin-panel"
+domain        = "admin.example.com"
 owner         = "devstree-owner"
 
 [[repo]]
@@ -24,6 +26,7 @@ branch = "main"
 path   = "/home/ubuntu/project/web"
 type   = "nextjs-pm2"
 port   = 3000
+domain = "app.example.com"
 owner  = "devstree-owner"
 
 [[repo]]
@@ -33,4 +36,5 @@ branch = "main"
 path   = "/home/ubuntu/project/api-server"
 type   = "node-pm2"
 port   = 4000
+domain = "api.example.com"
 owner  = "devstree-owner"

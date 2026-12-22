@@ -139,3 +139,39 @@ func TestFilter(t *testing.T) {
 		t.Error("expected an error for an unknown name")
 	}
 }
+
+func TestDomainRules(t *testing.T) {
+	in := `[server]
+name = "one"
+repo = "a/server"
+[defaults]
+branch = "m"
+[[repo]]
+repo = "a/one"
+path = "/x/1"
+type = "node-pm2"
+port = 1000
+domain = "Bad_Name"
+[[repo]]
+repo = "a/two"
+path = "/x/2"
+type = "node-pm2"
+domain = "two.example.com"
+[[repo]]
+repo = "a/three"
+path = "/x/3"
+type = "static"
+domain = "two.example.com"
+[[repo]]
+repo = "a/four"
+path = "/x/4"
+domain = "x.com; evil"
+`
+	_, err := Parse("t", []byte(in))
+	for _, want := range []string{`domain "Bad_Name"`, "repo #2 (two): domain needs a port", "needs static_target",
+		"two.example.com is already used", `domain "x.com; evil"`, "domain needs a type", `name "one" is already used by [server]`} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("missing %q in %v", want, err)
+		}
+	}
+}

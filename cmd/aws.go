@@ -86,7 +86,11 @@ func runAWSSetup(o *awsOpts, out io.Writer) error {
 	var list []repos.Repo
 	ownerID := map[string]string{}
 	exact := map[string]string{}
-	for _, r := range rc.Repos {
+	all := rc.Repos
+	if s := rc.ServerRepo(); s != nil {
+		all = append([]repos.Repo{*s}, all...)
+	}
+	for _, r := range all {
 		if !r.Deploy {
 			continue
 		}

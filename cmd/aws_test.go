@@ -56,6 +56,7 @@ func awsFixtures(t *testing.T, owners string) *awsOpts {
 	t.Cleanup(func() { srv.Close(); githubAPI = old })
 	toml := `[server]
 name = "devstree-dev"
+repo = "divyesh-devstree/dev-server"
 private_ip = "172.31.2.141"
 
 [aws]
@@ -132,6 +133,8 @@ func TestAWSSetupApplies(t *testing.T) {
 	for _, want := range []string{
 		"s3api create-bucket --bucket devstree-codedeploy-123456789012-ap-south-1 --create-bucket-configuration LocationConstraint=ap-south-1",
 		"s3api put-bucket-lifecycle-configuration",
+		"--deployment-group-name devstree-dev ",
+		"repo:divyesh-devstree@222025968/dev-server@*:ref:refs/heads/main",
 		"iam put-role-policy --role-name DevstreeDevEC2Role --policy-name codedeploy-revisions-read",
 		"ec2 create-tags --resources i-0abc --tags Key=CodeDeploy,Value=devstree-dev",
 		"deploy create-deployment-group --application-name devstree-dev --deployment-group-name nexa-admin-web",

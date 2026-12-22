@@ -23,6 +23,7 @@ var Types = []string{"node-pm2", "nextjs-pm2", "static", "docker"}
 type Server struct {
 	Name          string `toml:"name"`
 	User          string `toml:"user"`           // owns the clones; clone refuses any other user
+	Repo          string `toml:"repo"`           // the repo with carbon.toml and the nginx config
 	PrivateIP     string `toml:"private_ip"`     // how aws setup finds the server
 	CodeDeployApp string `toml:"codedeploy_app"` // CodeDeploy application; default: name
 }
@@ -53,6 +54,7 @@ type entry struct {
 	Path         string   `toml:"path"`
 	Type         string   `toml:"type"`
 	Port         int      `toml:"port"`
+	Domain       string   `toml:"domain"`
 	NodeVersion  string   `toml:"node_version"`
 	Auth         string   `toml:"auth"`
 	Deploy       *bool    `toml:"deploy"`
@@ -79,6 +81,7 @@ type Repo struct {
 	Path         string // clone location on the server
 	Type         string
 	Port         int
+	Domain       string // carbon nginx creates a site for it
 	NodeVersion  string
 	Auth         string // token or ssh
 	Deploy       bool   // false: clone only, no CodeDeploy group or role
@@ -137,6 +140,8 @@ func (r Repo) CloneURL() string {
 var (
 	ownerName  = regexp.MustCompile(`^([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(\.git)?$`)
 	safeName   = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+	domainName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$`)
+	safePath   = regexp.MustCompile(`^/[A-Za-z0-9._/-]+$`)
 	nodeVer    = regexp.MustCompile(`^[0-9]+(\.[0-9]+){0,2}$`)
 	serverUser = regexp.MustCompile(`^[a-z_][a-z0-9_-]*$`)
 )
@@ -213,7 +218,18 @@ func build(f file) (*Config, error) {
 	if c.Server.CodeDeployApp == "" {
 		c.Server.CodeDeployApp = c.Server.Name
 	}
-	seenName, seenPath, seenPort := map[string]string{}, map[string]string{}, map[int]string{}
+	seenName, seenPath, seenPort, seenDomain := map[string]string{}, map[string]string{}, map[int]string{}, map[string]string{}
+	if f.Server.Repo != "" {
+		s := Repo{Repo: f.Server.Repo}
+		if err := s.parseRepo(); err != nil {
+			bad("[server] %v", err)
+		}
+		// the server repo gets a deployment group named after the server
+		if f.Server.Name == "" {
+			bad("[server] repo needs a name too")
+		}
+		seenName[strings.ToLower(f.Server.Name)] = "[server]"
+	}
 	for i, e := range f.Repos {
 		pick := func(v, d string) string {
 			if v != "" {
@@ -222,7 +238,7 @@ func build(f file) (*Config, error) {
 			return d
 		}
 		r := Repo{Index: i + 1, Repo: strings.TrimSpace(e.Repo), Branch: pick(e.Branch, def.Branch),
-			Path: e.Path, Type: pick(e.Type, def.Type), Port: e.Port,
+			Path: e.Path, Type: pick(e.Type, def.Type), Port: e.Port, Domain: e.Domain,
 			NodeVersion: pick(e.NodeVersion, def.NodeVersion), Auth: pick(pick(e.Auth, def.Auth), "token"),
 			Deploy: e.Deploy == nil || *e.Deploy, Owner: e.Owner, PM2Apps: e.PM2Apps,
 			StaticSrc: e.StaticSrc, StaticTarget: e.StaticTarget}
@@ -261,6 +277,23 @@ func build(f file) (*Config, error) {
 		}
 		if (r.StaticSrc == "") != (r.StaticTarget == "") {
 			bad("%s: set both static_src and static_target, or neither", where)
+		}
+		if r.Domain != "" {
+			if !domainName.MatchString(r.Domain) {
+				bad("%s: domain %q must be a full lower-case name like app.example.com", where, r.Domain)
+			}
+			switch {
+			case r.Type == "":
+				bad("%s: domain needs a type", where)
+			case r.Type == "static" && !safePath.MatchString(r.StaticTarget):
+				bad("%s: domain of a static site needs static_target, an absolute path without spaces", where)
+			case r.Type != "static" && r.Port == 0:
+				bad("%s: domain needs a port", where)
+			}
+			if prev, ok := seenDomain[r.Domain]; ok {
+				bad("%s: domain %s is already used by %s", where, r.Domain, prev)
+			}
+			seenDomain[r.Domain] = where
 		}
 		// names become deployment group and role names, so they must be unique
 		if prev, ok := seenName[strings.ToLower(r.Name)]; ok {
@@ -314,6 +347,18 @@ func (r *Repo) parseRepo() error {
 		return fmt.Errorf("repo name %q has unusual characters", r.RepoName)
 	}
 	return nil
+}
+
+// ServerRepo is the server's own repo as a deployable Repo, or nil if [server] repo is not set.
+func (c *Config) ServerRepo() *Repo {
+	if c.Server.Repo == "" {
+		return nil
+	}
+	r := &Repo{Repo: c.Server.Repo, Name: c.Server.Name, Branch: "main", Deploy: true}
+	if r.parseRepo() != nil {
+		return nil // Load has already refused it
+	}
+	return r
 }
 
 // Filter keeps the repos named in names (all of them if names is empty).
