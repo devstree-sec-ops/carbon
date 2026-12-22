@@ -96,7 +96,7 @@ carbon install nginx --dry-run               # print the script that would run
 sudo carbon install nginx --source embedded  # the copy built into this binary (offline)
 ```
 
-The scripts live in [`scripts/`](scripts). By default carbon downloads them from GitHub from the default branch (`--ref` picks another),
+The scripts live in [`scripts/`](scripts). By default carbon downloads them from the default branch on GitHub (`--ref` picks another),
 so a fix to a script works without a new release. It prints the commit and the script's sha256 first.
 Private repo: run with `sudo -E` and `GITHUB_TOKEN` set.
 
