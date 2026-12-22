@@ -50,8 +50,32 @@ every change it would make.`,
 	}
 	setup.Flags().BoolVar(&o.dryRun, "dry-run", false, "read AWS and print the changes, change nothing")
 	setup.Flags().BoolVar(&o.skipAgent, "skip-agent", false, "don't check or install the CodeDeploy agent")
-	awsCmd.AddCommand(setup)
+	awsCmd.AddCommand(setup, &cobra.Command{
+		Use:   "env [carbon.toml]",
+		Short: "Print the deploy settings of the server's own repo (used by its GitHub Actions workflow)",
+		Args:  cobra.MaximumNArgs(1),
+		RunE:  func(cmd *cobra.Command, args []string) error { return runAWSEnv(fileArg(args), cmd.OutOrStdout()) },
+	})
 	rootCmd.AddCommand(awsCmd)
+}
+
+// runAWSEnv prints what the server repo's workflow needs. aws setup creates the same names.
+func runAWSEnv(file string, out io.Writer) error {
+	c, err := repos.Load(file)
+	if err != nil {
+		return err
+	}
+	if err := c.ForAWS(); err != nil {
+		return fmt.Errorf("%s:\n  %w", file, err)
+	}
+	s := c.ServerRepo()
+	if s == nil {
+		return fmt.Errorf("%s: set [server] repo to this repo, like \"owner/name\"", file)
+	}
+	app := c.Server.CodeDeployApp
+	fmt.Fprintf(out, "AWS_REGION=%s\nAWS_ROLE_ARN=arn:aws:iam::%s:role/%s\nS3_BUCKET=%s\nCODEDEPLOY_APP=%s\nCODEDEPLOY_GROUP=%s\n",
+		c.AWS.Region, c.AWS.AccountID, awspolicy.RoleName(c.AWS.RolePrefix, app, s.Name), c.AWS.Bucket, app, s.Name)
+	return nil
 }
 
 // githubOwner looks up an account's numeric id, which pins the deploy roles to that account,

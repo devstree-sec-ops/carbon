@@ -11,8 +11,8 @@ func TestTemplateIsValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.ForAWS(); err != nil {
-		t.Error(err)
+	if err := c.ForAWS(); err == nil {
+		t.Error("the unchanged example must not reach AWS")
 	}
 	if len(c.Repos) != 3 {
 		t.Errorf("%d repos", len(c.Repos))

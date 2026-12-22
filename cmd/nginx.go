@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -89,7 +88,7 @@ func runNginx(file string, out io.Writer) error {
 		created++
 	}
 	if domains == 0 {
-		return errors.New("no repo has a domain: add domain = \"app.example.com\" to one")
+		fmt.Fprintln(out, "no repo in carbon.toml has a domain: nothing to create")
 	}
 	if created > 0 {
 		fmt.Fprintln(out, "\nNext: check the new files, point DNS at the server, then commit and push.")

@@ -25,6 +25,8 @@ type Server struct {
 	User          string `toml:"user"`           // owns the clones; clone refuses any other user
 	Repo          string `toml:"repo"`           // the repo with carbon.toml and the nginx config
 	PrivateIP     string `toml:"private_ip"`     // how aws setup finds the server
+	PublicIP      string `toml:"public_ip"`      // where DNS must point
+	Email         string `toml:"email"`          // Let's Encrypt account
 	CodeDeployApp string `toml:"codedeploy_app"` // CodeDeploy application; default: name
 }
 
@@ -382,9 +384,16 @@ func Filter(all []Repo, names []string) ([]Repo, error) {
 	return out, nil
 }
 
+// Values of templates/carbon.toml that must be replaced before anything goes to AWS.
+const (
+	exampleAccount = "123456789012"
+	exampleOwner   = "devstree-owner"
+)
+
 var (
-	accountID = regexp.MustCompile(`^[0-9]{12}$`)
-	region    = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]$`)
+	accountID  = regexp.MustCompile(`^[0-9]{12}$`)
+	bucketName = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
+	region     = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]$`)
 )
 
 // ForAWS checks what aws setup needs and fills in the defaults. carbon clone does not
@@ -397,11 +406,22 @@ func (c *Config) ForAWS() error {
 	if net.ParseIP(c.Server.PrivateIP) == nil {
 		errs = append(errs, fmt.Sprintf("[server] private_ip %q must be the server's private IP, like 172.31.0.10", c.Server.PrivateIP))
 	}
+	if c.AWS.AccountID == exampleAccount || strings.HasPrefix(c.Server.Repo, exampleOwner+"/") {
+		errs = append(errs, "this is still the example: fill in [server] and [aws]")
+	}
+	for _, r := range c.Repos {
+		if r.GHOwner == exampleOwner {
+			errs = append(errs, r.Label()+" is still an example: change or remove it")
+		}
+	}
 	if !accountID.MatchString(c.AWS.AccountID) {
 		errs = append(errs, fmt.Sprintf("[aws] account_id %q must be 12 digits in quotes", c.AWS.AccountID))
 	}
 	if !region.MatchString(c.AWS.Region) {
 		errs = append(errs, fmt.Sprintf("[aws] region %q must look like ap-south-1", c.AWS.Region))
+	}
+	if c.AWS.Bucket != "" && !bucketName.MatchString(c.AWS.Bucket) {
+		errs = append(errs, fmt.Sprintf("[aws] bucket %q is not a bucket name", c.AWS.Bucket))
 	}
 	if c.AWS.RetentionDays < 0 {
 		errs = append(errs, "[aws] retention_days must be 1 or more")

@@ -19,11 +19,11 @@ func fakeAWS(t *testing.T) (log string) {
 	script := `#!/bin/bash
 echo "$*" >> "` + log + `"
 case "$1 $2" in
-  "sts get-caller-identity") echo 123456789012 ;;
+  "sts get-caller-identity") echo 111122223333 ;;
   "s3api head-bucket") exit 254 ;;
   "iam get-role") [ "$4" = CodeDeployServiceRole ] || exit 254 ;;
   "ec2 describe-instances") echo i-0abc ;;
-  "ec2 describe-iam-instance-profile-associations") echo arn:aws:iam::123456789012:instance-profile/DevstreeDevEC2Role ;;
+  "ec2 describe-iam-instance-profile-associations") echo arn:aws:iam::111122223333:instance-profile/DevstreeDevEC2Role ;;
   "iam get-instance-profile") echo DevstreeDevEC2Role ;;
   "deploy get-application") ;;
   "deploy get-deployment-group") [ "$6" = bucket-backend ] || exit 254 ;;
@@ -60,7 +60,7 @@ repo = "divyesh-devstree/dev-server"
 private_ip = "172.31.2.141"
 
 [aws]
-account_id = "123456789012"
+account_id = "111122223333"
 region = "ap-south-1"
 
 [[repo]]
@@ -131,7 +131,7 @@ func TestAWSSetupApplies(t *testing.T) {
 	}
 	c := calls(t, log)
 	for _, want := range []string{
-		"s3api create-bucket --bucket devstree-codedeploy-123456789012-ap-south-1 --create-bucket-configuration LocationConstraint=ap-south-1",
+		"s3api create-bucket --bucket devstree-codedeploy-111122223333-ap-south-1 --create-bucket-configuration LocationConstraint=ap-south-1",
 		"s3api put-bucket-lifecycle-configuration",
 		"--deployment-group-name devstree-dev ",
 		"repo:divyesh-devstree@222025968/dev-server@*:ref:refs/heads/main",
@@ -140,7 +140,7 @@ func TestAWSSetupApplies(t *testing.T) {
 		"deploy create-deployment-group --application-name devstree-dev --deployment-group-name nexa-admin-web",
 		"deploy create-deployment-group --application-name devstree-dev --deployment-group-name e-47-punch-in",
 		"iam create-role --role-name gh-deploy-devstree-dev-nexa-admin-web",
-		"arn:aws:s3:::devstree-codedeploy-123456789012-ap-south-1/nexa-admin-web/*",
+		"arn:aws:s3:::devstree-codedeploy-111122223333-ap-south-1/nexa-admin-web/*",
 		"repo:pavandeepdev@179100963/nexa-admin@*:ref:refs/heads/main",
 		"iam put-role-policy --role-name gh-deploy-devstree-dev-bucket-backend --policy-name codedeploy-deploy",
 		"ssm send-command --instance-ids i-0abc",
@@ -155,7 +155,7 @@ func TestAWSSetupApplies(t *testing.T) {
 			t.Errorf("unexpected call containing %q", not)
 		}
 	}
-	if !strings.Contains(out.String(), "AWS_ROLE_ARN=arn:aws:iam::123456789012:role/gh-deploy-devstree-dev-bucket-backend") {
+	if !strings.Contains(out.String(), "AWS_ROLE_ARN=arn:aws:iam::111122223333:role/gh-deploy-devstree-dev-bucket-backend") {
 		t.Errorf("summary lacks the role arn:\n%s", out.String())
 	}
 }
@@ -173,8 +173,8 @@ func TestAWSSetupStopsBeforeChanges(t *testing.T) {
 
 	o = awsFixtures(t, owners)
 	b, _ := os.ReadFile(o.file)
-	os.WriteFile(o.file, bytes.Replace(b, []byte("123456789012"), []byte("999999999999"), 1), 0o644)
-	if err := runAWSSetup(o, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "logged in to account 123456789012") {
+	os.WriteFile(o.file, bytes.Replace(b, []byte("111122223333"), []byte("999999999999"), 1), 0o644)
+	if err := runAWSSetup(o, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "logged in to account 111122223333") {
 		t.Fatalf("got %v", err)
 	}
 }

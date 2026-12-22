@@ -1,0 +1,83 @@
+name: Deploy nginx config
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: write   # to commit the site files carbon nginx creates
+
+concurrency:
+  group: nginx-deploy
+  cancel-in-progress: false
+
+env:
+  CARBON_VERSION: __CARBON_VERSION__
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install carbon
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/tejus-devstree/carbon/$CARBON_VERSION/get.sh" | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # region, bucket, role and group all follow from carbon.toml; stops if it is not filled in yet
+      - name: Read carbon.toml
+        run: carbon aws env >> "$GITHUB_ENV"
+
+      - name: Create missing nginx configs
+        run: |
+          carbon nginx
+          git add nginx
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -qm "Create nginx config with carbon nginx"
+            git push || echo "::warning::could not push the new site files (is main protected?). They are deployed now; also run carbon nginx locally and commit them."
+          fi
+
+      - name: Repo rules
+        run: python3 ci/lint.py
+
+      - name: nginx -t
+        run: bash ci/validate.sh
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Upload and deploy
+        run: |
+          git archive --format=zip -o bundle.zip HEAD
+          key="$CODEDEPLOY_GROUP/$GITHUB_SHA.zip"
+          aws s3 cp bundle.zip "s3://$S3_BUCKET/$key" --only-show-errors
+          id=$(aws deploy create-deployment \
+            --application-name "$CODEDEPLOY_APP" \
+            --deployment-group-name "$CODEDEPLOY_GROUP" \
+            --s3-location "bucket=$S3_BUCKET,key=$key,bundleType=zip" \
+            --file-exists-behavior OVERWRITE \
+            --description "${GITHUB_SHA::7} by $GITHUB_ACTOR" \
+            --query deploymentId --output text)
+          echo "DEPLOYMENT_ID=$id" >> "$GITHUB_ENV"
+          url="https://$AWS_REGION.console.aws.amazon.com/codesuite/codedeploy/deployments/$id?region=$AWS_REGION"
+          echo "Deployment $id: $url"
+          echo "CodeDeploy: [$id]($url)" >> "$GITHUB_STEP_SUMMARY"
+          aws deploy wait deployment-successful --deployment-id "$id"
+
+      - name: Show why it failed
+        if: failure() && env.DEPLOYMENT_ID != ''
+        run: |
+          aws deploy get-deployment --deployment-id "$DEPLOYMENT_ID" \
+            --query 'deploymentInfo.[status,errorInformation.message]' --output text || true
+          for t in $(aws deploy list-deployment-targets --deployment-id "$DEPLOYMENT_ID" --query targetIds --output text); do
+            aws deploy get-deployment-target --deployment-id "$DEPLOYMENT_ID" --target-id "$t" \
+              --query 'deploymentTarget.instanceTarget.lifecycleEvents[?status==`Failed`].[lifecycleEventName,diagnostics.message,diagnostics.logTail]' \
+              --output text || true
+          done

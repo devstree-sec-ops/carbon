@@ -1,0 +1,12 @@
+# AWS CodeDeploy: apply nginx/ to /etc/nginx on the server (deploy/deploy.sh does every step).
+version: 0.0
+os: linux
+files:
+  - source: /
+    destination: /opt/nginx-deploy/incoming
+file_exists_behavior: OVERWRITE
+hooks:
+  AfterInstall:
+    - location: deploy/deploy.sh
+      timeout: 1500
+      runas: root

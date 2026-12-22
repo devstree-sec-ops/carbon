@@ -1,0 +1,3 @@
+# Every change goes live on the dev server for all projects. Name the people or team who must approve, e.g.
+#   *  @devstree/devops
+# then in Settings > Branches > main: require a pull request, 1 approval, and review from code owners.

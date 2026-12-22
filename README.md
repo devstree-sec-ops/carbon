@@ -4,6 +4,7 @@ Set up Ubuntu VMs:
 
 | Where | Command | What it does |
 | --- | --- | --- |
+| Your machine | `carbon new server <owner>/<name>` | Creates the repo of a new server: `carbon.toml`, nginx config and CI/CD |
 | Server, with `sudo` | `sudo carbon install all` | Installs git, Node.js, PM2, pnpm, nginx (+ certbot) and PostgreSQL with the latest scripts from this repo |
 | Server, as `ubuntu` | `carbon clone` | Clones every app repo into its path, on its branch |
 | The server's repo | `carbon nginx` | Creates the nginx config of every project with a `domain` |
@@ -43,14 +44,17 @@ carbon upgrade
 
 ## carbon.toml
 
-One file per server: the server, its AWS account and its repos. Download the template and fill it in:
+One file per server: the server, its AWS account and its repos. It lives in the server's own private repo.
+
+**The server already has a repo:** add a `[[repo]]` block for each new project and push.
+
+**A new server:** create its repo, then fill in `carbon.toml`:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/tejus-devstree/carbon/HEAD/templates/carbon.toml
-nano carbon.toml
+carbon new server devstree-owner/acme-production
 ```
 
-It has one example of each type:
+`carbon.toml` has one example of each type:
 
 | Project | Type | Port |
 | --- | --- | --- |
@@ -58,7 +62,6 @@ It has one example of each type:
 | `web` | `nextjs-pm2` | 3000 |
 | `api-server` | `node-pm2` | 4000 |
 
-Add a `[[repo]]` block for every project. Keep the file in the server's own private repo, next to its `nginx` folder.
 Use the same file on the server and in CloudShell. It holds no passwords, tokens or AWS keys.
 
 <details>
@@ -73,6 +76,7 @@ Use the same file on the server and in CloudShell. It holds no passwords, tokens
 | `[aws]` | `service_role` | `CodeDeployServiceRole` |
 | `[aws]` | `ec2_role` | `DevstreeDevEC2Role`, only used if the server has no role yet |
 | `[aws]` | `role_prefix` | `gh-deploy` |
+| `[server]` | `public_ip` | none; CI warns when a new domain doesn't point to it |
 | `[[repo]]` | `domain` | none; `carbon nginx` creates its site |
 | `[[repo]]` | `node_version` | The server's Node.js |
 | `[[repo]]` | `auth` | `token`; `ssh` uses your SSH keys |
@@ -119,7 +123,7 @@ carbon clone
 
 ## 3. Create the nginx config (server's repo)
 
-Give a project a `domain` in `carbon.toml`, then run this in the server's repo:
+CI does this on every push, for each project with a `domain`. To see or edit the config first, run it yourself:
 
 ```bash
 carbon nginx
