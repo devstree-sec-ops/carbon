@@ -19,12 +19,22 @@ var rootCmd = &cobra.Command{
 	Short: "Set up Devstree dev servers: clone app repos, install server software, set up CodeDeploy",
 	Long: `carbon sets up a Devstree dev server.
 
-  On the server, as ubuntu:     carbon clone repos.toml
+  On the server, as ubuntu:     carbon clone
   On the server, as root:       sudo carbon install all
-  In AWS CloudShell:            carbon aws setup --env aws.env --repos repos.toml`,
+  In AWS CloudShell:            carbon aws setup
+
+The server, its AWS account and its repos are described in one file, carbon.toml.`,
 	SilenceUsage:  true,
 	SilenceErrors: true,
 	Version:       version + " (" + commit + ")",
+}
+
+// fileArg is the config file named on the command line, or carbon.toml in this folder.
+func fileArg(args []string) string {
+	if len(args) > 0 {
+		return args[0]
+	}
+	return "carbon.toml"
 }
 
 // Execute runs the command line and exits non-zero on error.

@@ -1,26 +1,13 @@
-// Package repos reads repos.toml: the server and the app repos on it.
-//
-//	[server]
-//	name           = "devstree-development-001"
-//	user           = "ubuntu"
-//	codedeploy_app = "devstree-dev"
-//
-//	[defaults]
-//	branch = "development"
-//
-//	[[repo]]
-//	repo = "divyesh-devstree/bucket-backend"
-//	path = "/home/ubuntu/project/backend/bucket-backend"
-//	type = "node-pm2"
-//	port = 8888
-//
-// The same file drives carbon clone (server) and carbon aws setup (CloudShell).
+// Package repos reads carbon.toml: one server, its AWS account and the app repos on it.
+// See templates/carbon.toml. The same file drives carbon clone (on the server) and
+// carbon aws setup (in CloudShell).
 package repos
 
 import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path"
@@ -36,7 +23,19 @@ var Types = []string{"node-pm2", "nextjs-pm2", "static", "docker"}
 type Server struct {
 	Name          string `toml:"name"`
 	User          string `toml:"user"`           // owns the clones; clone refuses any other user
-	CodeDeployApp string `toml:"codedeploy_app"` // CodeDeploy application of this server
+	PrivateIP     string `toml:"private_ip"`     // how aws setup finds the server
+	CodeDeployApp string `toml:"codedeploy_app"` // CodeDeploy application; default: name
+}
+
+// AWS holds settings, never credentials. Only account_id and region have no default.
+type AWS struct {
+	AccountID     string `toml:"account_id"`
+	Region        string `toml:"region"`
+	Bucket        string `toml:"bucket"`
+	RetentionDays int    `toml:"retention_days"`
+	ServiceRole   string `toml:"service_role"`
+	EC2Role       string `toml:"ec2_role"`
+	RolePrefix    string `toml:"role_prefix"`
 }
 
 type Defaults struct {
@@ -66,6 +65,7 @@ type entry struct {
 
 type file struct {
 	Server   Server   `toml:"server"`
+	AWS      AWS      `toml:"aws"`
 	Defaults Defaults `toml:"defaults"`
 	Repos    []entry  `toml:"repo"`
 }
@@ -92,9 +92,10 @@ type Repo struct {
 	RepoName string // last part of the repo path, without .git
 }
 
-// Config is a loaded repos.toml. Archived repos are left out of Repos.
+// Config is a loaded carbon.toml. Archived repos are left out of Repos.
 type Config struct {
 	Server   Server
+	AWS      AWS
 	Repos    []Repo
 	Archived int
 }
@@ -140,17 +141,22 @@ var (
 	serverUser = regexp.MustCompile(`^[a-z_][a-z0-9_-]*$`)
 )
 
-// Load reads and checks a repos.toml file. Unknown fields are errors, so a typo never
+const templateURL = "https://raw.githubusercontent.com/tejus-devstree/carbon/HEAD/templates/carbon.toml"
+
+// Load reads and checks a carbon.toml file. Unknown fields are errors, so a typo never
 // passes silently, and every problem is listed at once.
 func Load(name string) (*Config, error) {
 	b, err := os.ReadFile(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("%s not found: run this in its folder or give its path. Template:\n  %s", name, templateURL)
+	}
 	if err != nil {
 		return nil, err
 	}
 	return Parse(name, b)
 }
 
-// Parse reads repos.toml content; name is only used in messages.
+// Parse reads carbon.toml content; name is only used in messages.
 func Parse(name string, b []byte) (*Config, error) {
 	var f file
 	d := toml.NewDecoder(bytes.NewReader(b))
@@ -189,6 +195,9 @@ func build(f file) (*Config, error) {
 	if f.Server.User != "" && !serverUser.MatchString(f.Server.User) {
 		bad("[server] user %q is not a Linux user name", f.Server.User)
 	}
+	if f.Server.Name != "" && !safeName.MatchString(f.Server.Name) {
+		bad("[server] name %q may only use letters, digits, . _ -", f.Server.Name)
+	}
 	if f.Server.CodeDeployApp != "" && !safeName.MatchString(f.Server.CodeDeployApp) {
 		bad("[server] codedeploy_app %q has unusual characters", f.Server.CodeDeployApp)
 	}
@@ -200,7 +209,10 @@ func build(f file) (*Config, error) {
 		bad("[defaults] type must be one of %s", strings.Join(Types, ", "))
 	}
 
-	c := &Config{Server: f.Server}
+	c := &Config{Server: f.Server, AWS: f.AWS}
+	if c.Server.CodeDeployApp == "" {
+		c.Server.CodeDeployApp = c.Server.Name
+	}
 	seenName, seenPath, seenPort := map[string]string{}, map[string]string{}, map[int]string{}
 	for i, e := range f.Repos {
 		pick := func(v, d string) string {
@@ -323,4 +335,46 @@ func Filter(all []Repo, names []string) ([]Repo, error) {
 		}
 	}
 	return out, nil
+}
+
+var (
+	accountID = regexp.MustCompile(`^[0-9]{12}$`)
+	region    = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]$`)
+)
+
+// ForAWS checks what aws setup needs and fills in the defaults. carbon clone does not
+// call it, so the file works for cloning before the AWS part is filled in.
+func (c *Config) ForAWS() error {
+	var errs []string
+	if c.Server.CodeDeployApp == "" {
+		errs = append(errs, "[server] name is missing")
+	}
+	if net.ParseIP(c.Server.PrivateIP) == nil {
+		errs = append(errs, fmt.Sprintf("[server] private_ip %q must be the server's private IP, like 172.31.0.10", c.Server.PrivateIP))
+	}
+	if !accountID.MatchString(c.AWS.AccountID) {
+		errs = append(errs, fmt.Sprintf("[aws] account_id %q must be 12 digits in quotes", c.AWS.AccountID))
+	}
+	if !region.MatchString(c.AWS.Region) {
+		errs = append(errs, fmt.Sprintf("[aws] region %q must look like ap-south-1", c.AWS.Region))
+	}
+	if c.AWS.RetentionDays < 0 {
+		errs = append(errs, "[aws] retention_days must be 1 or more")
+	}
+	if len(errs) > 0 {
+		return errors.New(strings.Join(errs, "\n  "))
+	}
+	def := func(v *string, d string) {
+		if *v == "" {
+			*v = d
+		}
+	}
+	def(&c.AWS.Bucket, "devstree-codedeploy-"+c.AWS.AccountID+"-"+c.AWS.Region)
+	def(&c.AWS.ServiceRole, "CodeDeployServiceRole")
+	def(&c.AWS.EC2Role, "DevstreeDevEC2Role")
+	def(&c.AWS.RolePrefix, "gh-deploy")
+	if c.AWS.RetentionDays == 0 {
+		c.AWS.RetentionDays = 30
+	}
+	return nil
 }

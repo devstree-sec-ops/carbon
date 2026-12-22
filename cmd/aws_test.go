@@ -2,6 +2,9 @@ package cmd
 
 import (
 	"bytes"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,22 +40,27 @@ esac
 	return log
 }
 
+// awsFixtures writes a carbon.toml and serves GitHub's owner lookup for the given login@id pairs.
 func awsFixtures(t *testing.T, owners string) *awsOpts {
-	dir := t.TempDir()
-	env := `# test
-AWS_ACCOUNT_ID="123456789012"
-REGION="ap-south-1"
-INSTANCE_PRIVATE_IP="172.31.2.141"
-APP_USER="ubuntu"
-S3_BUCKET="devstree-codedeploy-123456789012-ap-south-1"
-BUNDLE_RETENTION_DAYS="30"
-SERVICE_ROLE="CodeDeployServiceRole"
-EC2_ROLE="DevstreeDevEC2Role"
-GH_ROLE="GitHubActionsCodeDeploy"
-GH_OWNERS="` + owners + `"
-`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, o := range strings.Split(owners, ",") {
+			if login, id, _ := strings.Cut(o, "@"); strings.EqualFold(r.URL.Path, "/users/"+login) {
+				fmt.Fprintf(w, `{"login":%q,"id":%s}`, login, id)
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	old := githubAPI
+	githubAPI = srv.URL
+	t.Cleanup(func() { srv.Close(); githubAPI = old })
 	toml := `[server]
-codedeploy_app = "devstree-dev"
+name = "devstree-dev"
+private_ip = "172.31.2.141"
+
+[aws]
+account_id = "123456789012"
+region = "ap-south-1"
 
 [[repo]]
 repo = "divyesh-devstree/bucket-backend"
@@ -60,7 +68,7 @@ branch = "development"
 path = "/home/ubuntu/project/backend/bucket-backend"
 
 [[repo]]
-repo = "pavandeepdev/nexa-admin"
+repo = "PavanDeepDev/nexa-admin" # other spelling than on GitHub
 name = "nexa-admin-web"
 branch = "main"
 path = "/home/ubuntu/project/frontend/nexa-admin"
@@ -76,9 +84,11 @@ branch = "main"
 path = "/home/ubuntu/project/backend/manual"
 deploy = false
 `
-	os.WriteFile(filepath.Join(dir, ".env"), []byte(env), 0o600)
-	os.WriteFile(filepath.Join(dir, "repos.toml"), []byte(toml), 0o644)
-	return &awsOpts{envFile: filepath.Join(dir, ".env"), reposFile: filepath.Join(dir, "repos.toml")}
+	f := filepath.Join(t.TempDir(), "carbon.toml")
+	if err := os.WriteFile(f, []byte(toml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return &awsOpts{file: f}
 }
 
 const owners = "divyesh-devstree@222025968,pavandeepdev@179100963"
@@ -151,7 +161,7 @@ func TestAWSSetupStopsBeforeChanges(t *testing.T) {
 	log := fakeAWS(t)
 	o := awsFixtures(t, "divyesh-devstree@222025968") // pavandeepdev missing
 	err := runAWSSetup(o, &bytes.Buffer{})
-	if err == nil || !strings.Contains(err.Error(), "GitHub owner pavandeepdev is not in GH_OWNERS") {
+	if err == nil || !strings.Contains(err.Error(), "looking up GitHub owner PavanDeepDev") {
 		t.Fatalf("got %v", err)
 	}
 	if c := calls(t, log); c != "" {
@@ -159,29 +169,24 @@ func TestAWSSetupStopsBeforeChanges(t *testing.T) {
 	}
 
 	o = awsFixtures(t, owners)
-	os.WriteFile(o.envFile, []byte("AWS_ACCOUNT_ID=999999999999\nREGION=ap-south-1\nINSTANCE_PRIVATE_IP=1\nS3_BUCKET=b\nBUNDLE_RETENTION_DAYS=3\nSERVICE_ROLE=s\nEC2_ROLE=e\nGH_OWNERS="+owners+"\n"), 0o600)
+	b, _ := os.ReadFile(o.file)
+	os.WriteFile(o.file, bytes.Replace(b, []byte("123456789012"), []byte("999999999999"), 1), 0o644)
 	if err := runAWSSetup(o, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "logged in to account 123456789012") {
 		t.Fatalf("got %v", err)
 	}
 }
 
-func TestAWSSetupAppMismatch(t *testing.T) {
-	fakeAWS(t)
-	o := awsFixtures(t, owners)
-	b, _ := os.ReadFile(o.envFile)
-	os.WriteFile(o.envFile, append(b, []byte("APP=other\n")...), 0o600)
-	if err := runAWSSetup(o, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "keep one") {
-		t.Fatalf("got %v", err)
-	}
-}
-
 func TestAWSConfigErrors(t *testing.T) {
-	o := awsFixtures(t, "nobody")
-	os.WriteFile(o.envFile, []byte("AWS_ACCOUNT_ID=12\nREGION=mumbai\nBUNDLE_RETENTION_DAYS=x\nGH_OWNERS=nobody\n"), 0o600)
-	_, err := loadAWSConfig(o.envFile)
-	for _, want := range []string{"S3_BUCKET is empty", "12 digits", "ap-south-1", "whole number", `"nobody" must be login@id`} {
+	log := fakeAWS(t)
+	f := filepath.Join(t.TempDir(), "carbon.toml")
+	os.WriteFile(f, []byte("[aws]\naccount_id = \"12\"\nregion = \"mumbai\"\n[[repo]]\nrepo = \"a/b\"\nbranch = \"main\"\npath = \"/x\"\n"), 0o644)
+	err := runAWSSetup(&awsOpts{file: f}, &bytes.Buffer{})
+	for _, want := range []string{"[server] name", "private_ip", "12 digits", "ap-south-1"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("missing %q in %v", want, err)
 		}
+	}
+	if c := calls(t, log); c != "" {
+		t.Errorf("aws was called:\n%s", c)
 	}
 }

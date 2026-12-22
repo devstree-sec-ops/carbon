@@ -50,7 +50,7 @@ func setupRemote(t *testing.T, names ...string) (root string, asked *int) {
 }
 
 func writeTOML(t *testing.T, root, body string) string {
-	f := filepath.Join(root, "repos.toml")
+	f := filepath.Join(root, "carbon.toml")
 	if err := os.WriteFile(f, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}

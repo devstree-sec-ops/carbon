@@ -1,5 +1,4 @@
 bin/
 dist/
 /.env
-/aws.env
-/repos.toml
+/carbon.toml

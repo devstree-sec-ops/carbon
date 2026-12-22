@@ -29,9 +29,9 @@ type cloneOpts struct {
 func init() {
 	o := &cloneOpts{}
 	c := &cobra.Command{
-		Use:   "clone <repos.toml>",
+		Use:   "clone [carbon.toml]",
 		Short: "Clone every repo into its path, on its branch (run on the server)",
-		Long: `Clones every repo in repos.toml into its path, on its branch.
+		Long: `Clones every repo in carbon.toml into its path, on its branch.
 Folders that already exist are skipped, so it is safe to run again after adding repos.
 
 Authentication is your own token by default (auth = "token"):
@@ -40,12 +40,12 @@ Authentication is your own token by default (auth = "token"):
   carbon never writes it to disk or .git/config. Skip the question with --env <file>
   (GH_TOKEN=... / GL_TOKEN=...), the same variables in the environment, or a gh login.
 auth = "ssh" in the file (or --auth ssh) uses the user's SSH keys instead.`,
-		Example: `  carbon clone repos.toml --check        # test access and branches, clone nothing
-  carbon clone repos.toml
-  carbon clone repos.toml --env .env     # take the tokens from a file
-  carbon clone repos.toml --only bucket-backend --only nexa-admin`,
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error { return runClone(o, args[0]) },
+		Example: `  carbon clone --check       # test access and branches, clone nothing
+  carbon clone
+  carbon clone --env .env    # take the tokens from a file
+  carbon clone --only api-server,web`,
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error { return runClone(o, fileArg(args)) },
 	}
 	c.Flags().BoolVar(&o.check, "check", false, "only test access and branch for each repo; clone nothing")
 	c.Flags().StringVar(&o.auth, "auth", "", "token or ssh for every repo (default: each repo's auth, else token)")

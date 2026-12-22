@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,34 +14,21 @@ import (
 
 	"github.com/tejus-devstree/carbon/internal/awscli"
 	"github.com/tejus-devstree/carbon/internal/awspolicy"
-	"github.com/tejus-devstree/carbon/internal/envfile"
 	"github.com/tejus-devstree/carbon/internal/repos"
 )
 
-// Settings read from aws.env (template: templates/aws.env). They are not credentials.
-// APP may instead come from [server] codedeploy_app in repos.toml.
-var awsRequired = []string{"AWS_ACCOUNT_ID", "REGION", "INSTANCE_PRIVATE_IP", "S3_BUCKET",
-	"BUNDLE_RETENTION_DAYS", "SERVICE_ROLE", "EC2_ROLE", "GH_OWNERS"}
-
 type awsOpts struct {
-	envFile, reposFile string
-	dryRun, skipAgent  bool
-}
-
-type awsConfig struct {
-	Account, Region, InstanceIP, App, Bucket string
-	RetentionDays                            int
-	ServiceRole, EC2Role, RolePrefix         string
-	Owners                                   map[string]string // GitHub login -> numeric id
+	file              string
+	dryRun, skipAgent bool
 }
 
 func init() {
 	o := &awsOpts{}
 	awsCmd := &cobra.Command{Use: "aws", Short: "AWS commands (run in AWS CloudShell)"}
 	setup := &cobra.Command{
-		Use:   "setup",
+		Use:   "setup [carbon.toml]",
 		Short: "Create or update the CodeDeploy setup: bucket, roles, application, one group and one deploy role per repo",
-		Long: `Sets up pull-based CodeDeploy for one server. Safe to re-run, e.g. after adding repos to repos.toml.
+		Long: `Sets up pull-based CodeDeploy for one server. Safe to re-run, e.g. after adding repos to carbon.toml.
 
 It creates what is missing and never deletes anything:
   - S3 bucket for bundles (private, old bundles expire)
@@ -54,89 +40,64 @@ It creates what is missing and never deletes anything:
 
 Repos with deploy = false get nothing. Run with --dry-run first: it reads AWS and prints
 every change it would make.`,
-		Example: `  carbon aws setup --env aws.env --repos repos.toml --dry-run
-  carbon aws setup --env aws.env --repos repos.toml`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error { return runAWSSetup(o, cmd.OutOrStdout()) },
+		Example: `  carbon aws setup --dry-run
+  carbon aws setup`,
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			o.file = fileArg(args)
+			return runAWSSetup(o, cmd.OutOrStdout())
+		},
 	}
-	setup.Flags().StringVar(&o.envFile, "env", "aws.env", "AWS settings file (see templates/aws.env)")
-	setup.Flags().StringVar(&o.reposFile, "repos", "repos.toml", "repos file")
 	setup.Flags().BoolVar(&o.dryRun, "dry-run", false, "read AWS and print the changes, change nothing")
 	setup.Flags().BoolVar(&o.skipAgent, "skip-agent", false, "don't check or install the CodeDeploy agent")
 	awsCmd.AddCommand(setup)
 	rootCmd.AddCommand(awsCmd)
 }
 
-func loadAWSConfig(file string) (*awsConfig, error) {
-	v, err := envfile.Load(file)
+// githubOwner looks up an account's numeric id, which pins the deploy roles to that account,
+// and its exact spelling, because IAM compares names case-sensitively.
+func githubOwner(login string) (name, id string, err error) {
+	b, err := httpGet(githubAPI+"/users/"+login, "application/vnd.github+json")
 	if err != nil {
-		return nil, err
+		return "", "", fmt.Errorf("looking up GitHub owner %s: %w", login, err)
 	}
-	var errs []string
-	for _, k := range awsRequired {
-		if v[k] == "" {
-			errs = append(errs, k+" is empty")
-		}
+	var u struct {
+		Login string `json:"login"`
+		ID    int64  `json:"id"`
 	}
-	c := &awsConfig{Account: v["AWS_ACCOUNT_ID"], Region: v["REGION"], InstanceIP: v["INSTANCE_PRIVATE_IP"],
-		App: v["APP"], Bucket: v["S3_BUCKET"], ServiceRole: v["SERVICE_ROLE"], EC2Role: v["EC2_ROLE"],
-		RolePrefix: v["ROLE_PREFIX"], Owners: map[string]string{}}
-	if c.RolePrefix == "" {
-		c.RolePrefix = "gh-deploy"
+	if err := json.Unmarshal(b, &u); err != nil || u.ID <= 0 || !strings.EqualFold(u.Login, login) {
+		return "", "", fmt.Errorf("looking up GitHub owner %s: unexpected answer", login)
 	}
-	if c.Account != "" && !regexp.MustCompile(`^[0-9]{12}$`).MatchString(c.Account) {
-		errs = append(errs, "AWS_ACCOUNT_ID must be 12 digits")
-	}
-	if c.Region != "" && !regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]$`).MatchString(c.Region) {
-		errs = append(errs, "REGION must look like ap-south-1")
-	}
-	if d := v["BUNDLE_RETENTION_DAYS"]; d != "" {
-		if c.RetentionDays, err = strconv.Atoi(d); err != nil || c.RetentionDays < 1 {
-			errs = append(errs, "BUNDLE_RETENTION_DAYS must be a whole number of days")
-		}
-	}
-	for _, o := range strings.Split(v["GH_OWNERS"], ",") {
-		login, id, ok := strings.Cut(strings.TrimSpace(o), "@")
-		if o == "" {
-			continue
-		}
-		if !ok || login == "" || !regexp.MustCompile(`^[0-9]+$`).MatchString(id) {
-			errs = append(errs, fmt.Sprintf("GH_OWNERS entry %q must be login@id (id: gh api users/<login> --jq .id)", o))
-			continue
-		}
-		c.Owners[strings.ToLower(login)] = id
-	}
-	if len(errs) > 0 {
-		return nil, fmt.Errorf("%s:\n  %s", file, strings.Join(errs, "\n  "))
-	}
-	return c, nil
+	return u.Login, strconv.FormatInt(u.ID, 10), nil
 }
 
 func runAWSSetup(o *awsOpts, out io.Writer) error {
-	cfg, err := loadAWSConfig(o.envFile)
+	rc, err := repos.Load(o.file)
 	if err != nil {
 		return err
 	}
-	rc, err := repos.Load(o.reposFile)
-	if err != nil {
-		return err
+	if err := rc.ForAWS(); err != nil {
+		return fmt.Errorf("%s:\n  %w", o.file, err)
 	}
+	cfg := rc.AWS
+	app := rc.Server.CodeDeployApp
+
 	// every check before the first change
-	switch app := rc.Server.CodeDeployApp; {
-	case app != "" && cfg.App != "" && app != cfg.App:
-		return fmt.Errorf("[server] codedeploy_app is %s but APP in %s is %s: keep one", app, o.envFile, cfg.App)
-	case app != "":
-		cfg.App = app
-	case cfg.App == "":
-		return fmt.Errorf("set [server] codedeploy_app in %s (or APP in %s)", o.reposFile, o.envFile)
-	}
 	var list []repos.Repo
+	ownerID := map[string]string{}
+	exact := map[string]string{}
 	for _, r := range rc.Repos {
 		if !r.Deploy {
 			continue
 		}
-		if r.GitHub() && cfg.Owners[strings.ToLower(r.GHOwner)] == "" {
-			return fmt.Errorf("%s: GitHub owner %s is not in GH_OWNERS", r.Label(), r.GHOwner)
+		if r.GitHub() {
+			key := strings.ToLower(r.GHOwner)
+			if ownerID[key] == "" {
+				if exact[key], ownerID[key], err = githubOwner(r.GHOwner); err != nil {
+					return fmt.Errorf("%s: %w", r.Label(), err)
+				}
+			}
+			r.GHOwner = exact[key]
 		}
 		list = append(list, r)
 	}
@@ -154,8 +115,8 @@ func runAWSSetup(o *awsOpts, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if acct != cfg.Account {
-		return fmt.Errorf("logged in to account %s, %s says %s", acct, o.envFile, cfg.Account)
+	if acct != cfg.AccountID {
+		return fmt.Errorf("logged in to account %s, %s says %s", acct, o.file, cfg.AccountID)
 	}
 
 	// ------------------------------------------------------------ bucket
@@ -192,14 +153,14 @@ func runAWSSetup(o *awsOpts, out io.Writer) error {
 		"--policy-arn", "arn:aws:iam::aws:policy/service-role/AWSCodeDeployRole"); err != nil {
 		return err
 	}
-	serviceRoleARN := "arn:aws:iam::" + cfg.Account + ":role/" + cfg.ServiceRole
+	serviceRoleARN := "arn:aws:iam::" + cfg.AccountID + ":role/" + cfg.ServiceRole
 
 	// ------------------------------------------------------------ the server
-	say("EC2 server %s", cfg.InstanceIP)
-	instance, err := a.Read("ec2", "describe-instances", "--filters", "Name=private-ip-address,Values="+cfg.InstanceIP,
+	say("EC2 server %s", rc.Server.PrivateIP)
+	instance, err := a.Read("ec2", "describe-instances", "--filters", "Name=private-ip-address,Values="+rc.Server.PrivateIP,
 		"--query", "Reservations[0].Instances[0].InstanceId", "--output", "text")
 	if err != nil || !strings.HasPrefix(instance, "i-") {
-		return fmt.Errorf("no instance with private IP %s in %s", cfg.InstanceIP, cfg.Region)
+		return fmt.Errorf("no instance with private IP %s in %s", rc.Server.PrivateIP, cfg.Region)
 	}
 	fmt.Fprintln(out, "   instance:", instance)
 	profile, _ := a.Read("ec2", "describe-iam-instance-profile-associations", "--filters", "Name=instance-id,Values="+instance,
@@ -242,28 +203,28 @@ func runAWSSetup(o *awsOpts, out io.Writer) error {
 		return err
 	}
 	if err := a.MustWrite("server tag", "ec2", "create-tags", "--resources", instance,
-		"--tags", "Key=CodeDeploy,Value="+cfg.App); err != nil {
+		"--tags", "Key=CodeDeploy,Value="+app); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "   tag CodeDeploy=%s, bucket read access, SSM access\n", cfg.App)
+	fmt.Fprintf(out, "   tag CodeDeploy=%s, bucket read access, SSM access\n", app)
 
 	// ------------------------------------------------------------ application and groups
-	say("CodeDeploy application %s", cfg.App)
-	if !a.Exists("deploy", "get-application", "--application-name", cfg.App) {
-		if err := a.MustWrite("application", "deploy", "create-application", "--application-name", cfg.App,
+	say("CodeDeploy application %s", app)
+	if !a.Exists("deploy", "get-application", "--application-name", app) {
+		if err := a.MustWrite("application", "deploy", "create-application", "--application-name", app,
 			"--compute-platform", "Server"); err != nil {
 			return err
 		}
 	}
 	for _, r := range list {
-		if a.Exists("deploy", "get-deployment-group", "--application-name", cfg.App, "--deployment-group-name", r.Name) {
+		if a.Exists("deploy", "get-deployment-group", "--application-name", app, "--deployment-group-name", r.Name) {
 			fmt.Fprintf(out, "   group %-32s exists\n", r.Name)
 			continue
 		}
-		if err := a.MustWrite("group "+r.Name, "deploy", "create-deployment-group", "--application-name", cfg.App,
+		if err := a.MustWrite("group "+r.Name, "deploy", "create-deployment-group", "--application-name", app,
 			"--deployment-group-name", r.Name, "--service-role-arn", serviceRoleARN,
 			"--deployment-config-name", "CodeDeployDefault.AllAtOnce",
-			"--ec2-tag-filters", "Key=CodeDeploy,Value="+cfg.App+",Type=KEY_AND_VALUE",
+			"--ec2-tag-filters", "Key=CodeDeploy,Value="+app+",Type=KEY_AND_VALUE",
 			"--deployment-style", "deploymentType=IN_PLACE,deploymentOption=WITHOUT_TRAFFIC_CONTROL",
 			"--auto-rollback-configuration", "enabled=false"); err != nil {
 			return err
@@ -273,7 +234,7 @@ func runAWSSetup(o *awsOpts, out io.Writer) error {
 
 	// ------------------------------------------------------------ GitHub Actions: one role per repo
 	say("GitHub Actions deploy roles (one per repo)")
-	oidc := awspolicy.OIDCProviderARN(cfg.Account)
+	oidc := awspolicy.OIDCProviderARN(cfg.AccountID)
 	if !a.Exists("iam", "get-open-id-connect-provider", "--open-id-connect-provider-arn", oidc) {
 		if err := a.MustWrite("GitHub OIDC provider", "iam", "create-open-id-connect-provider",
 			"--url", "https://token.actions.githubusercontent.com", "--client-id-list", "sts.amazonaws.com",
@@ -289,29 +250,29 @@ func runAWSSetup(o *awsOpts, out io.Writer) error {
 			other = append(other, r.Name)
 			continue
 		}
-		role := awspolicy.RoleName(cfg.RolePrefix, cfg.App, r.Name)
-		trust := awspolicy.GitHubRepoTrust(cfg.Account, r.GHOwner, cfg.Owners[strings.ToLower(r.GHOwner)], r.RepoName, r.Branch)
+		role := awspolicy.RoleName(cfg.RolePrefix, app, r.Name)
+		trust := awspolicy.GitHubRepoTrust(cfg.AccountID, r.GHOwner, ownerID[strings.ToLower(r.GHOwner)], r.RepoName, r.Branch)
 		if err := ensureRole(a, out, role, trust, true); err != nil {
 			return err
 		}
 		if err := a.MustWrite("deploy policy "+role, "iam", "put-role-policy", "--role-name", role,
 			"--policy-name", "codedeploy-deploy",
-			"--policy-document", awspolicy.DeployOne(cfg.Region, cfg.Account, cfg.Bucket, cfg.App, r.Name)); err != nil {
+			"--policy-document", awspolicy.DeployOne(cfg.Region, cfg.AccountID, cfg.Bucket, app, r.Name)); err != nil {
 			return err
 		}
-		rows = append(rows, row{r.GHOwner + "/" + r.RepoName, r.Branch, "arn:aws:iam::" + cfg.Account + ":role/" + role})
+		rows = append(rows, row{r.GHOwner + "/" + r.RepoName, r.Branch, "arn:aws:iam::" + cfg.AccountID + ":role/" + role})
 	}
 
 	// ------------------------------------------------------------ agent
 	if o.skipAgent {
 		say("CodeDeploy agent: skipped (--skip-agent)")
-	} else if err := ensureAgent(a, out, cfg, instance); err != nil {
+	} else if err := ensureAgent(a, out, cfg.Region, instance); err != nil {
 		return err
 	}
 
 	// ------------------------------------------------------------ summary
 	say("Done. Values for each repo's deploy workflow")
-	fmt.Fprintf(out, "   AWS_REGION=%s  CODEDEPLOY_APP=%s  S3_BUCKET=%s  CODEDEPLOY_GROUP=<repo name>\n\n", cfg.Region, cfg.App, cfg.Bucket)
+	fmt.Fprintf(out, "   AWS_REGION=%s  CODEDEPLOY_APP=%s  S3_BUCKET=%s  CODEDEPLOY_GROUP=<repo name>\n\n", cfg.Region, app, cfg.Bucket)
 	sort.Slice(rows, func(i, j int) bool { return rows[i].repo < rows[j].repo })
 	for _, r := range rows {
 		fmt.Fprintf(out, "   %-50s %-12s AWS_ROLE_ARN=%s\n", r.repo, r.branch, r.role)
@@ -319,7 +280,7 @@ func runAWSSetup(o *awsOpts, out io.Writer) error {
 	if len(other) > 0 {
 		fmt.Fprintf(out, "\n   Not on GitHub, so no deploy role yet (group only): %s\n", strings.Join(other, ", "))
 	}
-	fmt.Fprintln(out, "\n   Each role only accepts pushes to the branch in repos.toml. Once every workflow uses")
+	fmt.Fprintln(out, "\n   Each role only accepts pushes to the branch in carbon.toml. Once every workflow uses")
 	fmt.Fprintln(out, "   its own role, the old shared GitHub role can be deleted (carbon never deletes it).")
 	if o.dryRun {
 		fmt.Fprintln(out, "\nDRY RUN: nothing was changed")
@@ -368,9 +329,9 @@ systemctl enable --quiet codedeploy-agent
 [ "$changed" = 0 ] || systemctl restart codedeploy-agent
 echo "codedeploy-agent: $(systemctl is-active codedeploy-agent) (restarted: $changed)"`
 
-func ensureAgent(a *awscli.CLI, out io.Writer, cfg *awsConfig, instance string) error {
+func ensureAgent(a *awscli.CLI, out io.Writer, region, instance string) error {
 	fmt.Fprintf(out, "\n==> CodeDeploy agent on %s\n", instance)
-	script := strings.ReplaceAll(agentScript, "__REGION__", cfg.Region)
+	script := strings.ReplaceAll(agentScript, "__REGION__", region)
 	ping, _ := a.Read("ssm", "describe-instance-information", "--filters", "Key=InstanceIds,Values="+instance,
 		"--query", "InstanceInformationList[0].PingStatus", "--output", "text")
 	if ping != "Online" {

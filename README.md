@@ -5,7 +5,7 @@ Set up Ubuntu VMs:
 | Where | Command | What it does |
 | --- | --- | --- |
 | Server, with `sudo` | `sudo carbon install all` | Installs git, Node.js, PM2, pnpm, nginx (+ certbot) and PostgreSQL with the latest scripts from this repo |
-| Server, as `ubuntu` | `carbon clone repos.toml` | Clones every app repo into its path, on its branch |
+| Server, as `ubuntu` | `carbon clone` | Clones every app repo into its path, on its branch |
 | AWS CloudShell | `carbon aws setup` | Creates the CodeDeploy bucket, roles, application, one group and one deploy role per repo |
 
 Every command is safe to run again: it skips what exists and never deletes anything.
@@ -40,42 +40,47 @@ sudo carbon upgrade
 carbon upgrade
 ```
 
-## repos.toml
+## carbon.toml
 
-One file per server lists its app repos. [`templates/repos.toml`](templates/repos.toml) shows every field.
+One file per server: the server, its AWS account and its repos. Download the template and fill it in:
 
-```toml
-[server]
-user           = "ubuntu"
-codedeploy_app = "devstree-dev"
-
-[defaults]
-branch = "development"
-
-[[repo]]
-repo = "divyesh-devstree/bucket-backend"
-path = "/home/ubuntu/project/backend/bucket-backend"
-type = "node-pm2"
-port = 8888
+```bash
+curl -fsSLO https://raw.githubusercontent.com/tejus-devstree/carbon/HEAD/templates/carbon.toml
+nano carbon.toml
 ```
 
-| Field | Required | Meaning |
-| --- | --- | --- |
-| `repo` | yes | `owner/name` for GitHub, or the `https://` URL for GitLab (no token in it) |
-| `path` | yes | Clone location on the server |
-| `branch` | yes, here or in `[defaults]` | Cloned branch, and the only branch that can deploy |
-| `name` | no | Deployment group and role name. Default: the repo name. Must be unique |
-| `type` | no | `node-pm2`, `nextjs-pm2`, `static` or `docker`: picks the deploy template |
-| `port` | no | Port the app listens on. Two repos can't share one |
-| `node_version` | no | Node version to build and run with, e.g. `"22"` |
-| `auth` | no | `token` (default) or `ssh` |
-| `deploy` | no | `false`: clone only, no CodeDeploy group or role |
-| `archived` | no | `true`: kept for the record, skipped by every command |
-| `owner` | no | Who to ask about the app |
-| `pm2_apps`, `static_src`, `static_target` | no | For today's deploy hooks |
+It has one example of each type:
 
-`[defaults]` can set `branch`, `auth`, `type` and `node_version` for every repo.
-A misspelt or unknown field is an error, and carbon lists every problem in the file before it does anything.
+| Project | Type | Port |
+| --- | --- | --- |
+| `admin-panel` | `static` | none, nginx serves the build |
+| `web` | `nextjs-pm2` | 3000 |
+| `api-server` | `node-pm2` | 4000 |
+
+Add a `[[repo]]` block for every project. Use the same file on the server and in CloudShell.
+It holds no passwords, tokens or AWS keys.
+
+<details>
+<summary>Optional fields</summary>
+
+| Section | Field | Default |
+| --- | --- | --- |
+| `[server]` | `codedeploy_app` | The server's `name` |
+| `[aws]` | `bucket` | `devstree-codedeploy-<account_id>-<region>` |
+| `[aws]` | `retention_days` | `30` |
+| `[aws]` | `service_role` | `CodeDeployServiceRole` |
+| `[aws]` | `ec2_role` | `DevstreeDevEC2Role`, only used if the server has no role yet |
+| `[aws]` | `role_prefix` | `gh-deploy` |
+| `[[repo]]` | `node_version` | The server's Node.js |
+| `[[repo]]` | `auth` | `token`; `ssh` uses your SSH keys |
+| `[[repo]]` | `deploy` | `true`; `false` clones only |
+| `[[repo]]` | `archived` | `false`; `true` skips the repo everywhere |
+| `[[repo]]` | `pm2_apps` | none |
+
+`[defaults]` can set `branch`, `type`, `auth` and `node_version` for every repo.
+`repo` is `owner/name` for GitHub, or the `https://` URL for GitLab.
+
+</details>
 
 ## 1. Install server software (server)
 
@@ -97,47 +102,39 @@ To install only some of them, name them: `git`, `node`, `nginx`, `postgres`. Use
 
 ## 2. Clone the repos (server)
 
-Test access and branches first. This clones nothing:
+Run these in the folder that holds `carbon.toml`. Test access and branches first. This clones nothing:
 
 ```bash
-carbon clone repos.toml --check
+carbon clone --check
 ```
 
 Then clone:
 
 ```bash
-carbon clone repos.toml
+carbon clone
 ```
 
 ## 3. Set up CodeDeploy (AWS CloudShell)
 
-Upload your `repos.toml` to CloudShell, then create the settings file and fill in the account, region, bucket,
-role names and GitHub owners:
+Upload the same `carbon.toml` to CloudShell. The dry run reads AWS and prints every change, but changes nothing:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/tejus-devstree/carbon/HEAD/templates/aws.env -o aws.env
-nano aws.env
-```
-
-Dry run: reads AWS and prints every change, changes nothing:
-
-```bash
-carbon aws setup --env aws.env --repos repos.toml --dry-run
+carbon aws setup --dry-run
 ```
 
 If that looks right, apply it:
 
 ```bash
-carbon aws setup --env aws.env --repos repos.toml
+carbon aws setup
 ```
 
 It creates what's missing:
 
-- S3 bucket for bundles: private, bundles expire after `BUNDLE_RETENTION_DAYS`
+- S3 bucket for bundles: private, bundles expire after `retention_days`
 - CodeDeploy service role; bucket read and SSM access on the server's existing role; the server tag
 - CodeDeploy application and one deployment group per repo (except `deploy = false`)
 - **One deploy role per GitHub repo** (`gh-deploy-<app>-<repo>`). It accepts only pushes to that repo's
-  branch from `repos.toml`, and can only deploy to that repo's group. The old shared role trusted every repo
+  branch from `carbon.toml`, and can only deploy to that repo's group. The old shared role trusted every repo
   of 5 accounts and could deploy anywhere; carbon leaves it alone, so delete it once every workflow
   uses its own role.
 - The CodeDeploy agent, through SSM, if it isn't running. It is only restarted when it was just
@@ -162,5 +159,5 @@ git tag vX.Y.Z
 git push origin vX.Y.Z
 ```
 
-Layout: `cmd/` (one file per command), `internal/repos` (repos.toml), `internal/awspolicy` (IAM documents),
+Layout: `cmd/` (one file per command), `internal/repos` (carbon.toml), `internal/awspolicy` (IAM documents),
 `internal/awscli` (runs `aws`, dry-run), `internal/envfile`, `scripts/` (install scripts).

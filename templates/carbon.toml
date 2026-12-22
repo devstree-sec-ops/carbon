@@ -1,0 +1,36 @@
+[server]
+name       = "dev-server"
+user       = "ubuntu"
+private_ip = "172.31.0.10"
+
+[aws]
+account_id = "123456789012"
+region     = "ap-south-1"
+
+[[repo]]
+name          = "admin-panel"
+repo          = "devstree-owner/admin-panel"
+branch        = "main"
+path          = "/home/ubuntu/project/admin-panel"
+type          = "static"
+static_src    = "dist"
+static_target = "/var/www/html/admin-panel"
+owner         = "devstree-owner"
+
+[[repo]]
+name   = "web"
+repo   = "devstree-owner/web"
+branch = "main"
+path   = "/home/ubuntu/project/web"
+type   = "nextjs-pm2"
+port   = 3000
+owner  = "devstree-owner"
+
+[[repo]]
+name   = "api-server"
+repo   = "devstree-owner/api-server"
+branch = "main"
+path   = "/home/ubuntu/project/api-server"
+type   = "node-pm2"
+port   = 4000
+owner  = "devstree-owner"
