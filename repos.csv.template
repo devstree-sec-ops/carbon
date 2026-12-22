@@ -1,0 +1,3 @@
+repo,branch,app_dir,pm2_apps,static_src,static_target
+# divyesh-devstree/bucket-backend,development,/home/ubuntu/project/backend/bucket-backend,bucket-backend:8888,,
+# https://git.devstree.in/team/e-47-punch-in.git,main,/home/ubuntu/project/backend/e-47-punch-in,,,
