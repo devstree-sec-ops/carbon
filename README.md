@@ -108,29 +108,6 @@ Then clone:
 carbon clone repos.toml
 ```
 
-Add `--only bucket-backend,Bucket` to clone just those repos. Existing folders are skipped.
-If `[server] user` is set, carbon only clones as that user.
-
-Clones use **your own token** by default. carbon asks once per run, and only if something is left to clone.
-It asks a second time only if a GitLab repo needs cloning, since that needs a GitLab token.
-The token stays in memory: carbon never writes it to disk or `.git/config`.
-
-To skip the question, set `GH_TOKEN` / `GL_TOKEN`, be logged in with `gh`, or put the token in a file:
-
-```bash
-(umask 077; touch .env)
-nano .env
-```
-
-Add the line `GH_TOKEN=ghp_...` (and `GL_TOKEN=...` for GitLab), then:
-
-```bash
-carbon clone repos.toml --env .env
-```
-
-Delete the file once the clones are done: it is a stored token.
-`auth = "ssh"` (or `--auth ssh`) uses your SSH keys instead.
-
 ## 3. Set up CodeDeploy (AWS CloudShell)
 
 Upload your `repos.toml` to CloudShell, then create the settings file and fill in the account, region, bucket,
