@@ -42,7 +42,7 @@ func init() {
 	setup := &cobra.Command{
 		Use:   "setup",
 		Short: "Create or update the CodeDeploy setup: bucket, roles, application, one group and one deploy role per repo",
-		Long: `Sets up pull-based CodeDeploy for one server. Safe to re-run, e.g. after adding repos to the csv.
+		Long: `Sets up pull-based CodeDeploy for one server. Safe to re-run, e.g. after adding repos to repos.toml.
 
 It creates what is missing and never deletes anything:
   - S3 bucket for bundles (private, old bundles expire)
@@ -319,7 +319,7 @@ func runAWSSetup(o *awsOpts, out io.Writer) error {
 	if len(other) > 0 {
 		fmt.Fprintf(out, "\n   Not on GitHub, so no deploy role yet (group only): %s\n", strings.Join(other, ", "))
 	}
-	fmt.Fprintln(out, "\n   Each role only accepts pushes to the branch in the csv. Once every workflow uses")
+	fmt.Fprintln(out, "\n   Each role only accepts pushes to the branch in repos.toml. Once every workflow uses")
 	fmt.Fprintln(out, "   its own role, the old shared GitHub role can be deleted (carbon never deletes it).")
 	if o.dryRun {
 		fmt.Fprintln(out, "\nDRY RUN: nothing was changed")
