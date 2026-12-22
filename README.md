@@ -26,8 +26,6 @@ curl -fsSL https://raw.githubusercontent.com/tejus-devstree/carbon/HEAD/get.sh |
 carbon --version
 ```
 
-`get.sh` checks the download against the release's `SHA256SUMS`.
-
 ### Upgrade
 
 **On the server:**
@@ -41,13 +39,6 @@ sudo carbon upgrade
 ```bash
 carbon upgrade
 ```
-
-To see whether there is a newer release without installing it, run `carbon upgrade --check`.
-For a specific version, also to go back, add `--to`, e.g. `--to v0.1.3`.
-
-The download is checked against `SHA256SUMS` and test-run before it replaces the current binary.
-This upgrades carbon only. nginx, git and PostgreSQL are upgraded with `apt`, as usual.
-v0.1.2 and older have no `upgrade` command: run the install command again once.
 
 ## repos.toml
 
@@ -85,12 +76,6 @@ port = 8888
 
 `[defaults]` can set `branch`, `auth`, `type` and `node_version` for every repo.
 A misspelt or unknown field is an error, and carbon lists every problem in the file before it does anything.
-
-Coming from `codedeploy-setup`'s `repos.csv`? Convert it once:
-
-```bash
-carbon import repos.csv --server-name devstree-development-001 --codedeploy-app devstree-dev -o repos.toml
-```
 
 ## 1. Install server software (server)
 
@@ -208,5 +193,5 @@ git tag vX.Y.Z
 git push origin vX.Y.Z
 ```
 
-Layout: `cmd/` (one file per command), `internal/repos` (repos.toml, csv import), `internal/awspolicy` (IAM documents),
+Layout: `cmd/` (one file per command), `internal/repos` (repos.toml), `internal/awspolicy` (IAM documents),
 `internal/awscli` (runs `aws`, dry-run), `internal/envfile`, `scripts/` (install scripts).
