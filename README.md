@@ -94,15 +94,6 @@ To install only some of them, name them: `git`, `nginx`, `postgres`. Useful opti
 | `--ref <branch, tag or commit>` | Takes the scripts from there instead of the default branch |
 | `--source embedded` | Uses the scripts built into this binary (offline) |
 
-The scripts live in [`scripts/`](scripts) and are downloaded from GitHub, so a fix to a script works without a
-new release. carbon prints the commit and the script's sha256 first.
-
-- **git**: Ubuntu's package. `carbon clone` needs it.
-- **nginx**: Ubuntu's package, plus certbot and its Route 53 plugin (for the `dev1` wildcard certificate),
-  and the `/var/www/letsencrypt` webroot. The config itself comes from the server's nginx repo through CI/CD.
-- **postgres**: Ubuntu's package if it has the version, otherwise the PostgreSQL apt repo. Localhost only;
-  existing clusters are never touched.
-
 ## 2. Clone the repos (server)
 
 Test access and branches first. This clones nothing:
