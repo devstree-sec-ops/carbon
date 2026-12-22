@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs nvm, Node.js and PM2 for the user who ran sudo. Run with sudo (carbon install node).
+# Installs nvm, Node.js, PM2 and pnpm for the user who ran sudo. Run with sudo (carbon install node).
 # Same steps as https://nodejs.org/en/download (Linux, nvm), always with the latest nvm release.
 # CARBON_NODE_VERSION (not NODE_VERSION, which nvm's own installer reads): previous-lts (default), lts, or a version like 24 or 24.1.0
 # Safe to re-run: a Node.js of the same major version is kept, not upgraded under running apps.
@@ -21,8 +21,9 @@ case $WANT in
   *) [[ $WANT =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || { echo "STOP: the version must be previous-lts, lts or a version like 24"; exit 1; }
      spec=$WANT ;;
 esac
-# never replace a Node.js or PM2 that was installed another way
-for c in node npm npx pm2; do
+LINKS="node npm npx pm2 pnpm"
+# never replace a command that was installed another way
+for c in $LINKS; do
   f=$LINK_DIR/$c
   if [ -e "$f" ] || [ -L "$f" ]; then
     [[ $(readlink "$f" || true) == "$APP_HOME"/.nvm/* ]] || { echo "STOP: $f exists and is not from nvm. Nothing was changed."; exit 1; }
@@ -46,7 +47,7 @@ else
   echo "installed $nvm_tag"
 fi
 
-say "Node.js ($WANT) and PM2"
+say "Node.js ($WANT), PM2 and pnpm"
 # nvm does not work under "set -eu", so every step is checked by hand
 # shellcheck disable=SC2016
 as_user bash -c 'cd; . "$NVM_DIR/nvm.sh" --no-use || exit 1
@@ -56,22 +57,26 @@ as_user bash -c 'cd; . "$NVM_DIR/nvm.sh" --no-use || exit 1
   if [[ $have == v* ]]; then echo "Node.js $have already installed"
   else nvm install "$want" >/dev/null 2>&1 || { echo "STOP: installing Node.js $want failed"; exit 1; }; have=$want; echo "installed Node.js $have"; fi
   nvm alias default "$have" >/dev/null && nvm use "$have" >/dev/null || exit 1
-  if [ -x "$NVM_BIN/pm2" ]; then echo "PM2 already installed"
-  else npm install -g --no-fund --no-audit --no-update-notifier --loglevel=error pm2 >/dev/null || { echo "STOP: installing PM2 failed"; exit 1; }; echo "installed PM2"; fi' _ "$spec"
+  # pnpm itself, not corepack: it switches to each repo packageManager version on its own
+  for tool in pm2 pnpm; do
+    if [ -x "$NVM_BIN/$tool" ]; then echo "$tool already installed"
+    else npm install -g --no-fund --no-audit --no-update-notifier --loglevel=error "$tool" >/dev/null || { echo "STOP: installing $tool failed"; exit 1; }; echo "installed $tool"; fi
+  done' _ "$spec"
 # shellcheck disable=SC2016
 bin=$(as_user bash -c '. "$NVM_DIR/nvm.sh" --no-use; dirname "$(nvm which default)"')
-[ -x "$bin/node" ] && [ -x "$bin/pm2" ] || { echo "STOP: node or pm2 is missing in $bin"; exit 1; }
+for c in $LINKS; do [ -x "$bin/$c" ] || { echo "STOP: $c is missing in $bin"; exit 1; }; done
 
 say "commands for everyone"
 # nvm only loads in interactive shells; deploy hooks, cron and sudo need these links
-for c in node npm npx pm2; do ln -sfn "$bin/$c" "$LINK_DIR/$c"; done
-echo "$LINK_DIR/{node,npm,npx,pm2} -> $bin"
+for c in $LINKS; do ln -sfn "$bin/$c" "$LINK_DIR/$c"; done
+echo "$LINKS: linked in $LINK_DIR to $bin"
 
 say "PM2 starts on boot"
 env HOME=/root PATH="$bin:$PATH" "$bin/pm2" startup systemd -u "$APP_USER" --hp "$APP_HOME" >/dev/null
 systemctl is-enabled "pm2-$APP_USER"
 
 say "installed"
-echo "node $("$bin/node" --version)  npm $(as_user env PATH="$bin:$PATH" "$bin/npm" --version)  pm2 $(as_user env PATH="$bin:$PATH" "$bin/pm2" --version | tail -1)"
+version() { as_user env PATH="$bin:$PATH" "$bin/$1" --version | tail -1; }
+echo "node $(version node)  npm $(version npm)  pm2 $(version pm2)  pnpm $(version pnpm)"
 echo
 echo "Next: after starting apps with pm2, run 'pm2 save' so they come back after a reboot."

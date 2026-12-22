@@ -20,7 +20,7 @@ import (
 // Software carbon can install, and the script for each (in scripts/).
 var installables = []struct{ name, script, about string }{
 	{"git", "install-git.sh", "git, needed by carbon clone (Ubuntu and Amazon Linux)"},
-	{"node", "install-node.sh", "nvm, Node.js (previous LTS) and PM2, for the user who runs sudo"},
+	{"node", "install-node.sh", "nvm, Node.js (previous LTS), PM2 and pnpm, for the user who runs sudo"},
 	{"nginx", "install-nginx.sh", "nginx and certbot (Ubuntu only); config comes from the nginx repo"},
 	{"postgres", "install-postgres.sh", "PostgreSQL, localhost only (Ubuntu only)"},
 }
@@ -41,7 +41,7 @@ func init() {
 	}
 	c := &cobra.Command{
 		Use:   "install <software>... | all",
-		Short: "Install git, Node.js, PM2, nginx and PostgreSQL with the latest scripts from GitHub (run on the server with sudo)",
+		Short: "Install git, Node.js, PM2, pnpm, nginx and PostgreSQL with the latest scripts from GitHub (run on the server with sudo)",
 		Long: "Installs server software with the scripts in the carbon repo's scripts/ folder.\n" +
 			"By default the latest version is downloaded from the default branch on GitHub (--ref), so a fixed\n" +
 			"script takes effect without a new carbon release. The commit and checksum are printed first.\n\n" +

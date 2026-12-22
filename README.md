@@ -4,7 +4,7 @@ Set up Ubuntu VMs:
 
 | Where | Command | What it does |
 | --- | --- | --- |
-| Server, with `sudo` | `sudo carbon install all` | Installs git, Node.js, PM2, nginx (+ certbot) and PostgreSQL with the latest scripts from this repo |
+| Server, with `sudo` | `sudo carbon install all` | Installs git, Node.js, PM2, pnpm, nginx (+ certbot) and PostgreSQL with the latest scripts from this repo |
 | Server, as `ubuntu` | `carbon clone repos.toml` | Clones every app repo into its path, on its branch |
 | AWS CloudShell | `carbon aws setup` | Creates the CodeDeploy bucket, roles, application, one group and one deploy role per repo |
 
@@ -79,7 +79,7 @@ A misspelt or unknown field is an error, and carbon lists every problem in the f
 
 ## 1. Install server software (server)
 
-Git, Node.js (previous LTS, through nvm), PM2, nginx (with certbot) and PostgreSQL 18:
+Git, Node.js (previous LTS, through nvm), PM2, pnpm, nginx (with certbot) and PostgreSQL 18:
 
 ```bash
 sudo carbon install all
