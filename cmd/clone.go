@@ -60,7 +60,7 @@ func runClone(o *cloneOpts, file string) error {
 		return errors.New("--auth must be token or ssh")
 	}
 	if _, err := exec.LookPath("git"); err != nil {
-		return errors.New("git is not installed: sudo apt install git (Ubuntu) or sudo dnf install git (Amazon Linux)")
+		return errors.New("git is not installed. Run: sudo carbon install git")
 	}
 	cfg, err := repos.Load(file)
 	if err != nil {

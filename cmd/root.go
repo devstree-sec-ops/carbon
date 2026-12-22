@@ -19,9 +19,9 @@ var rootCmd = &cobra.Command{
 	Short: "Set up Devstree dev servers: clone app repos, install server software, set up CodeDeploy",
 	Long: `carbon sets up a Devstree dev server.
 
-  On the server, as ubuntu:     carbon clone repos.csv
-  On the server, as root:       sudo carbon install nginx postgres
-  In AWS CloudShell:            carbon aws setup --env .env --repos repos.csv`,
+  On the server, as ubuntu:     carbon clone repos.toml
+  On the server, as root:       sudo carbon install all
+  In AWS CloudShell:            carbon aws setup --env .env --repos repos.toml`,
 	SilenceUsage:  true,
 	SilenceErrors: true,
 	Version:       version + " (" + commit + ")",

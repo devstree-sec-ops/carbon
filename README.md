@@ -5,7 +5,7 @@ Sets up a Devstree dev server with three commands:
 | Where | Command | What it does |
 | --- | --- | --- |
 | Server, as `ubuntu` | `carbon clone repos.toml` | Clones every app repo into its path, on its branch |
-| Server, with `sudo` | `sudo carbon install all` | Installs nginx (+ certbot) and PostgreSQL with the latest scripts from this repo |
+| Server, with `sudo` | `sudo carbon install all` | Installs git, nginx (+ certbot) and PostgreSQL with the latest scripts from this repo |
 | AWS CloudShell | `carbon aws setup` | Creates the CodeDeploy bucket, roles, application, one group and one deploy role per repo |
 
 Every command is safe to run again: it skips what exists and never deletes anything.
@@ -97,7 +97,8 @@ Existing folders are skipped. If `[server] user` is set, carbon only runs as tha
 ## 2. Install server software (server)
 
 ```bash
-sudo carbon install all                      # nginx + certbot, PostgreSQL 18
+sudo carbon install all                      # git, nginx + certbot, PostgreSQL 18
+sudo carbon install git                      # only git, enough for carbon clone
 sudo carbon install postgres --pg-version 18
 carbon install nginx --dry-run               # print the script that would run
 sudo carbon install nginx --source embedded  # the copy built into this binary (offline)
@@ -107,6 +108,7 @@ The scripts live in [`scripts/`](scripts). By default carbon downloads them from
 so a fix to a script works without a new release. It prints the commit and the script's sha256 first.
 Private repo: run with `sudo -E` and `GITHUB_TOKEN` set.
 
+- **git**: from apt (Ubuntu) or dnf (Amazon Linux). The other two only support Ubuntu.
 - **nginx**: Ubuntu's package, plus certbot and its Route 53 plugin (for the `dev1` wildcard certificate),
   and the `/var/www/letsencrypt` webroot. The config itself comes from the server's nginx repo through CI/CD.
 - **postgres**: Ubuntu's package if it has the version, otherwise the PostgreSQL apt repo. Localhost only;
