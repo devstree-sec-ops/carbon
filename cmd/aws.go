@@ -19,7 +19,7 @@ import (
 	"github.com/tejus-devstree/carbon/internal/repos"
 )
 
-// Settings read from the .env file (same names as codedeploy-setup/.env.template).
+// Settings read from aws.env (template: templates/aws.env). They are not credentials.
 // APP may instead come from [server] codedeploy_app in repos.toml.
 var awsRequired = []string{"AWS_ACCOUNT_ID", "REGION", "INSTANCE_PRIVATE_IP", "S3_BUCKET",
 	"BUNDLE_RETENTION_DAYS", "SERVICE_ROLE", "EC2_ROLE", "GH_OWNERS"}
@@ -54,12 +54,12 @@ It creates what is missing and never deletes anything:
 
 Repos with deploy = false get nothing. Run with --dry-run first: it reads AWS and prints
 every change it would make.`,
-		Example: `  carbon aws setup --env .env --repos repos.toml --dry-run
-  carbon aws setup --env .env --repos repos.toml`,
+		Example: `  carbon aws setup --env aws.env --repos repos.toml --dry-run
+  carbon aws setup --env aws.env --repos repos.toml`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error { return runAWSSetup(o, cmd.OutOrStdout()) },
 	}
-	setup.Flags().StringVar(&o.envFile, "env", ".env", "settings file (codedeploy-setup .env format)")
+	setup.Flags().StringVar(&o.envFile, "env", "aws.env", "AWS settings file (see templates/aws.env)")
 	setup.Flags().StringVar(&o.reposFile, "repos", "repos.toml", "repos file")
 	setup.Flags().BoolVar(&o.dryRun, "dry-run", false, "read AWS and print the changes, change nothing")
 	setup.Flags().BoolVar(&o.skipAgent, "skip-agent", false, "don't check or install the CodeDeploy agent")

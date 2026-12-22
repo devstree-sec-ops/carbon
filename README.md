@@ -42,7 +42,7 @@ carbon upgrade
 
 ## repos.toml
 
-One file per server lists its app repos. [`repos.toml.example`](repos.toml.example) shows every field.
+One file per server lists its app repos. [`templates/repos.toml`](templates/repos.toml) shows every field.
 
 ```toml
 [server]
@@ -115,20 +115,20 @@ Upload your `repos.toml` to CloudShell, then create the settings file and fill i
 role names and GitHub owners:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/tejus-devstree/carbon/HEAD/.env.template -o .env
-nano .env
+curl -fsSL https://raw.githubusercontent.com/tejus-devstree/carbon/HEAD/templates/aws.env -o aws.env
+nano aws.env
 ```
 
 Dry run: reads AWS and prints every change, changes nothing:
 
 ```bash
-carbon aws setup --env .env --repos repos.toml --dry-run
+carbon aws setup --env aws.env --repos repos.toml --dry-run
 ```
 
 If that looks right, apply it:
 
 ```bash
-carbon aws setup --env .env --repos repos.toml
+carbon aws setup --env aws.env --repos repos.toml
 ```
 
 It creates what's missing:

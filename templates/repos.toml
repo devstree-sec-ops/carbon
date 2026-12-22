@@ -6,7 +6,7 @@
 [server]
 name           = "devstree-development-001"  # for messages
 user           = "ubuntu"                    # clone refuses to run as anyone else, so the owner is right
-codedeploy_app = "devstree-dev"              # CodeDeploy application (or APP in .env)
+codedeploy_app = "devstree-dev"              # CodeDeploy application (or APP in aws.env)
 
 # Used by every [[repo]] that doesn't set its own value.
 [defaults]

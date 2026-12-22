@@ -21,7 +21,7 @@ var rootCmd = &cobra.Command{
 
   On the server, as ubuntu:     carbon clone repos.toml
   On the server, as root:       sudo carbon install all
-  In AWS CloudShell:            carbon aws setup --env .env --repos repos.toml`,
+  In AWS CloudShell:            carbon aws setup --env aws.env --repos repos.toml`,
 	SilenceUsage:  true,
 	SilenceErrors: true,
 	Version:       version + " (" + commit + ")",
