@@ -28,6 +28,18 @@ curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" $URL | sudo -E bash
 
 `get.sh` checks the download against the release's `SHA256SUMS`. Pick a version with `CARBON_VERSION=v0.1.0`.
 
+### Upgrade
+
+```bash
+carbon upgrade --check             # is there a newer release? changes nothing
+sudo carbon upgrade                # server (CloudShell: without sudo)
+sudo carbon upgrade --to v0.1.2    # a specific version, also to go back
+```
+
+The download is checked against `SHA256SUMS` and test-run before it replaces the current binary.
+This upgrades carbon only. nginx, git and PostgreSQL are upgraded with `apt`, as usual.
+v0.1.2 and older have no `upgrade` command: run `get.sh` again once.
+
 ## repos.toml
 
 One file per server lists its app repos. [`repos.toml.example`](repos.toml.example) shows every field.

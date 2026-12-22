@@ -146,6 +146,11 @@ func githubCommit(repo, ref string) (string, error) {
 }
 
 func httpGet(url, accept string) ([]byte, error) {
+	return httpGetMax(url, accept, 1<<20, 30*time.Second)
+}
+
+// httpGetMax downloads at most max bytes; a longer answer is an error, never cut short.
+func httpGetMax(url, accept string, max int64, timeout time.Duration) ([]byte, error) {
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -156,7 +161,7 @@ func httpGet(url, accept string) ([]byte, error) {
 	if t := os.Getenv("GITHUB_TOKEN"); t != "" {
 		req.Header.Set("Authorization", "Bearer "+t)
 	}
-	res, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	res, err := (&http.Client{Timeout: timeout}).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +169,11 @@ func httpGet(url, accept string) ([]byte, error) {
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("HTTP %s (404 also means a private repo without GITHUB_TOKEN)", res.Status)
 	}
-	return io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	b, err := io.ReadAll(io.LimitReader(res.Body, max+1))
+	if err == nil && int64(len(b)) > max {
+		return nil, fmt.Errorf("answer is larger than %d bytes", max)
+	}
+	return b, err
 }
 
 // runScript writes the script to a private temp file and runs it with bash.
