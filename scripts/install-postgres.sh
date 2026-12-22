@@ -13,7 +13,12 @@ PG_VERSION=${PG_VERSION:-18}
 [ "$ID" = ubuntu ] || { echo "STOP: only Ubuntu is supported (this is $PRETTY_NAME)"; exit 1; }
 
 say() { printf '\n==> %s\n' "$*"; }
-candidate() { apt-cache policy "postgresql-$PG_VERSION" 2>/dev/null | grep -q 'Candidate: [0-9]'; }
+# No "| grep -q" here: with pipefail, grep -q closing the pipe early makes the command before it fail.
+candidate() {
+  local policy
+  policy=$(LC_ALL=C apt-cache policy "postgresql-$PG_VERSION" 2>/dev/null) || return 1
+  [[ $policy =~ Candidate:\ [0-9] ]]
+}
 
 say "packages"
 apt-get update -qq
@@ -31,7 +36,8 @@ pg_lsclusters
 
 say "listening on"
 ss -ltnp 2>/dev/null | grep -E 'postgres' || true
-if ss -ltn 2>/dev/null | awk '$4 ~ /:5432$/ {print $4}' | grep -qvE '^(127\.0\.0\.1|\[::1\]):5432$'; then
+open=$(ss -ltn 2>/dev/null | awk '$4 ~ /:5432$/ && $4 !~ /^(127\.0\.0\.1|\[::1\]):5432$/ {print $4}')
+if [ -n "$open" ]; then
   echo "WARNING: PostgreSQL listens on more than localhost. Check listen_addresses in /etc/postgresql/*/main/postgresql.conf"
 fi
 
