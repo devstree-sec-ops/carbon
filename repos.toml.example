@@ -1,0 +1,48 @@
+# repos.toml: the server and the app repos on it. One file per server.
+# Read by:  carbon clone repos.toml           (server)
+#           carbon aws setup --repos repos.toml (AWS CloudShell)
+# An unknown or misspelt field is an error, and carbon checks the whole file before doing anything.
+
+[server]
+name           = "devstree-development-001"  # for messages
+user           = "ubuntu"                    # clone refuses to run as anyone else, so the owner is right
+codedeploy_app = "devstree-dev"              # CodeDeploy application (or APP in .env)
+
+# Used by every [[repo]] that doesn't set its own value.
+[defaults]
+branch       = "development"
+auth         = "token"     # token (your own token, asked once) or ssh (your SSH keys)
+node_version = "24"
+# type       = "node-pm2"
+
+[[repo]]
+repo         = "divyesh-devstree/bucket-backend"              # required: owner/name, or an https:// URL for GitLab
+path         = "/home/ubuntu/project/backend/bucket-backend"  # required: clone location
+# branch     = "development"   # required here or in [defaults]: cloned, and the only branch that deploys
+type         = "node-pm2"      # node-pm2 | nextjs-pm2 | static | docker (picks the deploy template)
+port         = 8888            # port the app listens on; two repos can't share one
+pm2_apps     = ["bucket-backend:8888"]
+owner        = "divyesh"       # who to ask about this app
+
+[[repo]]
+repo          = "pavandeepdev/nexa-admin"
+name          = "nexa-admin"   # deployment group + role name; default: the repo name. Must be unique.
+branch        = "main"
+path          = "/home/ubuntu/project/frontend/nexa-admin"
+type          = "static"
+node_version  = "22"
+static_src    = "dist"                          # build output (set both static fields, or neither)
+static_target = "/var/www/html/nexa-admin/dist" # folder nginx serves
+
+[[repo]]
+repo   = "https://git.devstree.in/team/e-47-punch-in.git"
+branch = "main"
+path   = "/home/ubuntu/project/backend/e-47-punch-in"
+type   = "docker"
+auth   = "ssh"
+deploy = false      # clone only: no CodeDeploy group or role (default true)
+
+[[repo]]
+repo     = "divyesh-devstree/old-app"
+path     = "/home/ubuntu/project/backend/old-app"
+archived = true     # kept for the record; every command skips it

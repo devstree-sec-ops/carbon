@@ -19,8 +19,9 @@ func git(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// A local bare repo stands in for github.com/owner/app (git's insteadOf rewrites the URL).
-func setupRemote(t *testing.T) (root string) {
+// Local bare repos stand in for github.com/owner/<name> (git's insteadOf rewrites the URL).
+// The token question is replaced by a counter.
+func setupRemote(t *testing.T, names ...string) (root string, asked *int) {
 	if os.Geteuid() == 0 {
 		t.Skip("clone refuses root")
 	}
@@ -32,58 +33,113 @@ func setupRemote(t *testing.T) (root string) {
 	git(t, src, "add", ".")
 	git(t, src, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "one")
 	git(t, src, "branch", "development")
-	git(t, root, "clone", "-q", "--bare", src, filepath.Join(root, "remotes", "owner", "app.git"))
+	for _, n := range names {
+		git(t, root, "clone", "-q", "--bare", src, filepath.Join(root, "remotes", "owner", n+".git"))
+	}
 	t.Setenv("GIT_CONFIG_COUNT", "1")
 	t.Setenv("GIT_CONFIG_KEY_0", "url.file://"+filepath.Join(root, "remotes")+"/.insteadOf")
 	t.Setenv("GIT_CONFIG_VALUE_0", "https://github.com/")
-	t.Setenv("GH_TOKEN", "not-used-by-file-urls")
-	return root
+	t.Setenv("GH_TOKEN", "")
+	t.Setenv("GL_TOKEN", "")
+	ghBin = filepath.Join(root, "no-gh")
+	asked = new(int)
+	old := askSecret
+	askSecret = func() ([]byte, error) { *asked++; return []byte("sekret-token"), nil }
+	t.Cleanup(func() { askSecret, ghBin = old, "gh" })
+	return root, asked
+}
+
+func writeTOML(t *testing.T, root, body string) string {
+	f := filepath.Join(root, "repos.toml")
+	if err := os.WriteFile(f, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return f
 }
 
 func TestClone(t *testing.T) {
-	root := setupRemote(t)
-	dest := filepath.Join(root, "apps", "backend", "app")
-	csv := filepath.Join(root, "repos.csv")
-	os.WriteFile(csv, []byte("repo,branch,app_dir\nowner/app,development,"+dest+"\n"), 0o644)
-
-	if err := runClone(&cloneOpts{auth: "token", check: true}, csv); err != nil {
+	root, asked := setupRemote(t, "app", "web")
+	app := filepath.Join(root, "apps", "backend", "app")
+	web := filepath.Join(root, "apps", "frontend", "web")
+	f := writeTOML(t, root, `[defaults]
+branch = "development"
+[[repo]]
+repo = "owner/app"
+path = "`+app+`"
+[[repo]]
+repo = "owner/web"
+branch = "main"
+path = "`+web+`"
+[[repo]]
+repo = "owner/gone"
+path = "`+filepath.Join(root, "gone")+`"
+archived = true
+`)
+	if err := runClone(&cloneOpts{check: true}, f); err != nil {
 		t.Fatalf("check: %v", err)
 	}
-	if _, err := os.Stat(dest); err == nil {
+	if _, err := os.Stat(app); err == nil {
 		t.Fatal("check must not clone")
 	}
-	if err := runClone(&cloneOpts{auth: "token"}, csv); err != nil {
+	if err := runClone(&cloneOpts{}, f); err != nil {
 		t.Fatalf("clone: %v", err)
 	}
-	if b := git(t, dest, "rev-parse", "--abbrev-ref", "HEAD"); b != "development" {
-		t.Errorf("branch %s", b)
+	if *asked != 2 { // once for --check, once for the clone run; never once per repo
+		t.Errorf("token asked %d times, want 2 (once per run)", *asked)
 	}
-	if u := git(t, dest, "rev-parse", "--abbrev-ref", "@{u}"); u != "origin/development" {
-		t.Errorf("upstream %s", u)
+	if b := git(t, app, "rev-parse", "--abbrev-ref", "HEAD"); b != "development" {
+		t.Errorf("app branch %s", b)
 	}
-	if url := git(t, dest, "config", "remote.origin.url"); url != "https://github.com/owner/app.git" {
-		t.Errorf("origin %s", url) // stored without any token
+	if b := git(t, web, "rev-parse", "--abbrev-ref", "@{u}"); b != "origin/main" {
+		t.Errorf("web upstream %s", b)
 	}
-	cfg, _ := os.ReadFile(filepath.Join(dest, ".git", "config"))
-	if strings.Contains(string(cfg), "not-used-by-file-urls") || strings.Contains(string(cfg), "helper") {
+	if url := git(t, app, "config", "remote.origin.url"); url != "https://github.com/owner/app.git" {
+		t.Errorf("origin %s", url)
+	}
+	cfg, _ := os.ReadFile(filepath.Join(app, ".git", "config"))
+	if strings.Contains(string(cfg), "sekret-token") || strings.Contains(string(cfg), "helper") {
 		t.Errorf("token or helper written to .git/config:\n%s", cfg)
 	}
-	// second run skips the existing folder
-	if err := runClone(&cloneOpts{auth: "token"}, csv); err != nil {
+	if _, err := os.Stat(filepath.Join(root, "gone")); err == nil {
+		t.Error("archived repo was cloned")
+	}
+	// everything exists now: no question at all
+	if err := runClone(&cloneOpts{}, f); err != nil {
 		t.Fatalf("re-run: %v", err)
+	}
+	if *asked != 2 {
+		t.Errorf("token asked again although nothing was left to clone")
 	}
 }
 
-func TestCloneMissingBranch(t *testing.T) {
-	root := setupRemote(t)
-	csv := filepath.Join(root, "repos.csv")
-	os.WriteFile(csv, []byte("owner/app,nope,"+filepath.Join(root, "x")+"\nowner/missing,main,"+filepath.Join(root, "y")+"\n"), 0o644)
-	err := runClone(&cloneOpts{auth: "token", check: true}, csv)
-	if err == nil || !strings.Contains(err.Error(), "2 of 2") {
+func TestCloneUsesEnvToken(t *testing.T) {
+	root, asked := setupRemote(t, "app")
+	t.Setenv("GH_TOKEN", "from-env")
+	f := writeTOML(t, root, "[[repo]]\nrepo = \"owner/app\"\nbranch = \"main\"\npath = \""+filepath.Join(root, "a")+"\"\n")
+	if err := runClone(&cloneOpts{}, f); err != nil {
+		t.Fatal(err)
+	}
+	if *asked != 0 {
+		t.Errorf("asked although GH_TOKEN was set")
+	}
+}
+
+func TestCloneFailures(t *testing.T) {
+	root, _ := setupRemote(t, "app")
+	f := writeTOML(t, root, "[[repo]]\nrepo = \"owner/app\"\nbranch = \"nope\"\npath = \""+filepath.Join(root, "x")+
+		"\"\n[[repo]]\nrepo = \"owner/missing\"\nbranch = \"main\"\npath = \""+filepath.Join(root, "y")+"\"\n")
+	if err := runClone(&cloneOpts{check: true}, f); err == nil || !strings.Contains(err.Error(), "2 of 2") {
 		t.Fatalf("check: %v", err)
 	}
-	err = runClone(&cloneOpts{auth: "token"}, csv)
-	if err == nil || !strings.Contains(err.Error(), "2 of 2") {
+	if err := runClone(&cloneOpts{}, f); err == nil || !strings.Contains(err.Error(), "2 of 2") {
 		t.Fatalf("clone: %v", err)
+	}
+}
+
+func TestCloneWrongUser(t *testing.T) {
+	root, _ := setupRemote(t, "app")
+	f := writeTOML(t, root, "[server]\nuser = \"someone-else\"\n[[repo]]\nrepo = \"owner/app\"\nbranch = \"main\"\npath = \""+filepath.Join(root, "a")+"\"\n")
+	if err := runClone(&cloneOpts{}, f); err == nil || !strings.Contains(err.Error(), "run this as someone-else") {
+		t.Fatalf("got %v", err)
 	}
 }

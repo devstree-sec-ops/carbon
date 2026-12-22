@@ -44,7 +44,6 @@ AWS_ACCOUNT_ID="123456789012"
 REGION="ap-south-1"
 INSTANCE_PRIVATE_IP="172.31.2.141"
 APP_USER="ubuntu"
-APP="devstree-dev"
 S3_BUCKET="devstree-codedeploy-123456789012-ap-south-1"
 BUNDLE_RETENTION_DAYS="30"
 SERVICE_ROLE="CodeDeployServiceRole"
@@ -52,13 +51,34 @@ EC2_ROLE="DevstreeDevEC2Role"
 GH_ROLE="GitHubActionsCodeDeploy"
 GH_OWNERS="` + owners + `"
 `
-	csv := "repo,branch,app_dir,pm2_apps,static_src,static_target\n" +
-		"divyesh-devstree/bucket-backend,development,/home/ubuntu/project/backend/bucket-backend,bucket-backend:8888,,\n" +
-		"pavandeepdev/nexa-admin,main,/home/ubuntu/project/frontend/nexa-admin,nexa-admin:7742,,\n" +
-		"https://git.devstree.in/team/e-47-punch-in.git,main,/home/ubuntu/project/backend/e47,,,\n"
+	toml := `[server]
+codedeploy_app = "devstree-dev"
+
+[[repo]]
+repo = "divyesh-devstree/bucket-backend"
+branch = "development"
+path = "/home/ubuntu/project/backend/bucket-backend"
+
+[[repo]]
+repo = "pavandeepdev/nexa-admin"
+name = "nexa-admin-web"
+branch = "main"
+path = "/home/ubuntu/project/frontend/nexa-admin"
+
+[[repo]]
+repo = "https://git.devstree.in/team/e-47-punch-in.git"
+branch = "main"
+path = "/home/ubuntu/project/backend/e47"
+
+[[repo]]
+repo = "pavandeepdev/manual-only"
+branch = "main"
+path = "/home/ubuntu/project/backend/manual"
+deploy = false
+`
 	os.WriteFile(filepath.Join(dir, ".env"), []byte(env), 0o600)
-	os.WriteFile(filepath.Join(dir, "repos.csv"), []byte(csv), 0o644)
-	return &awsOpts{envFile: filepath.Join(dir, ".env"), reposFile: filepath.Join(dir, "repos.csv")}
+	os.WriteFile(filepath.Join(dir, "repos.toml"), []byte(toml), 0o644)
+	return &awsOpts{envFile: filepath.Join(dir, ".env"), reposFile: filepath.Join(dir, "repos.toml")}
 }
 
 const owners = "divyesh-devstree@222025968,pavandeepdev@179100963"
@@ -83,7 +103,7 @@ func TestAWSSetupDryRunChangesNothing(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"would run: aws s3api create-bucket", "would run: aws iam create-role --role-name gh-deploy-devstree-dev-bucket-backend",
-		"would run: aws deploy create-deployment-group --application-name devstree-dev --deployment-group-name nexa-admin",
+		"would run: aws deploy create-deployment-group --application-name devstree-dev --deployment-group-name nexa-admin-web",
 		"would run: aws ssm send-command", "Not on GitHub, so no deploy role yet (group only): e-47-punch-in", "DRY RUN: nothing was changed"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, out.String())
@@ -104,9 +124,10 @@ func TestAWSSetupApplies(t *testing.T) {
 		"s3api put-bucket-lifecycle-configuration",
 		"iam put-role-policy --role-name DevstreeDevEC2Role --policy-name codedeploy-revisions-read",
 		"ec2 create-tags --resources i-0abc --tags Key=CodeDeploy,Value=devstree-dev",
-		"deploy create-deployment-group --application-name devstree-dev --deployment-group-name nexa-admin",
+		"deploy create-deployment-group --application-name devstree-dev --deployment-group-name nexa-admin-web",
 		"deploy create-deployment-group --application-name devstree-dev --deployment-group-name e-47-punch-in",
-		"iam create-role --role-name gh-deploy-devstree-dev-nexa-admin",
+		"iam create-role --role-name gh-deploy-devstree-dev-nexa-admin-web",
+		"arn:aws:s3:::devstree-codedeploy-123456789012-ap-south-1/nexa-admin-web/*",
 		"repo:pavandeepdev@179100963/nexa-admin@*:ref:refs/heads/main",
 		"iam put-role-policy --role-name gh-deploy-devstree-dev-bucket-backend --policy-name codedeploy-deploy",
 		"ssm send-command --instance-ids i-0abc",
@@ -116,7 +137,7 @@ func TestAWSSetupApplies(t *testing.T) {
 		}
 	}
 	for _, not := range []string{"create-role --role-name CodeDeployServiceRole", "deployment-group-name bucket-backend --service-role",
-		"associate-iam-instance-profile", "create-open-id-connect-provider", "GitHubActionsCodeDeploy", "e-47-punch-in --policy"} {
+		"associate-iam-instance-profile", "create-open-id-connect-provider", "GitHubActionsCodeDeploy", "e-47-punch-in --policy", "manual-only"} {
 		if strings.Contains(c, not) {
 			t.Errorf("unexpected call containing %q", not)
 		}
@@ -130,7 +151,7 @@ func TestAWSSetupStopsBeforeChanges(t *testing.T) {
 	log := fakeAWS(t)
 	o := awsFixtures(t, "divyesh-devstree@222025968") // pavandeepdev missing
 	err := runAWSSetup(o, &bytes.Buffer{})
-	if err == nil || !strings.Contains(err.Error(), "owner pavandeepdev is not in GH_OWNERS") {
+	if err == nil || !strings.Contains(err.Error(), "GitHub owner pavandeepdev is not in GH_OWNERS") {
 		t.Fatalf("got %v", err)
 	}
 	if c := calls(t, log); c != "" {
@@ -138,8 +159,18 @@ func TestAWSSetupStopsBeforeChanges(t *testing.T) {
 	}
 
 	o = awsFixtures(t, owners)
-	os.WriteFile(o.envFile, []byte("AWS_ACCOUNT_ID=999999999999\nREGION=ap-south-1\nINSTANCE_PRIVATE_IP=1\nAPP=a\nS3_BUCKET=b\nBUNDLE_RETENTION_DAYS=3\nSERVICE_ROLE=s\nEC2_ROLE=e\nGH_OWNERS="+owners+"\n"), 0o600)
+	os.WriteFile(o.envFile, []byte("AWS_ACCOUNT_ID=999999999999\nREGION=ap-south-1\nINSTANCE_PRIVATE_IP=1\nS3_BUCKET=b\nBUNDLE_RETENTION_DAYS=3\nSERVICE_ROLE=s\nEC2_ROLE=e\nGH_OWNERS="+owners+"\n"), 0o600)
 	if err := runAWSSetup(o, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "logged in to account 123456789012") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAWSSetupAppMismatch(t *testing.T) {
+	fakeAWS(t)
+	o := awsFixtures(t, owners)
+	b, _ := os.ReadFile(o.envFile)
+	os.WriteFile(o.envFile, append(b, []byte("APP=other\n")...), 0o600)
+	if err := runAWSSetup(o, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "keep one") {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -148,7 +179,7 @@ func TestAWSConfigErrors(t *testing.T) {
 	o := awsFixtures(t, "nobody")
 	os.WriteFile(o.envFile, []byte("AWS_ACCOUNT_ID=12\nREGION=mumbai\nBUNDLE_RETENTION_DAYS=x\nGH_OWNERS=nobody\n"), 0o600)
 	_, err := loadAWSConfig(o.envFile)
-	for _, want := range []string{"APP is empty", "12 digits", "ap-south-1", "whole number", `"nobody" must be login@id`} {
+	for _, want := range []string{"S3_BUCKET is empty", "12 digits", "ap-south-1", "whole number", `"nobody" must be login@id`} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("missing %q in %v", want, err)
 		}

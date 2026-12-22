@@ -4,7 +4,7 @@ Sets up a Devstree dev server with three commands:
 
 | Where | Command | What it does |
 | --- | --- | --- |
-| Server, as `ubuntu` | `carbon clone repos.csv` | Clones every app repo in the csv into its folder, on its branch |
+| Server, as `ubuntu` | `carbon clone repos.toml` | Clones every app repo into its path, on its branch |
 | Server, with `sudo` | `sudo carbon install all` | Installs nginx (+ certbot) and PostgreSQL with the latest scripts from this repo |
 | AWS CloudShell | `carbon aws setup` | Creates the CodeDeploy bucket, roles, application, one group and one deploy role per repo |
 
@@ -28,38 +28,64 @@ curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" $URL | sudo -E bash
 
 `get.sh` checks the download against the release's `SHA256SUMS`. Pick a version with `CARBON_VERSION=v0.1.0`.
 
-## repos.csv
+## repos.toml
 
-One file lists the server's app repos. `clone` uses the first three columns, `aws setup` uses `repo` and `branch`.
+One file per server lists its app repos. [`repos.toml.example`](repos.toml.example) shows every field.
 
-```csv
-repo,branch,app_dir,pm2_apps,static_src,static_target
-divyesh-devstree/bucket-backend,development,/home/ubuntu/project/backend/bucket-backend,bucket-backend:8888,,
-pavandeepdev/nexa-admin,main,/home/ubuntu/project/frontend/nexa-admin,nexa-admin:7742,,
-https://git.devstree.in/team/e-47-punch-in.git,main,/home/ubuntu/project/backend/e-47-punch-in,,,
+```toml
+[server]
+user           = "ubuntu"
+codedeploy_app = "devstree-dev"
+
+[defaults]
+branch = "development"
+
+[[repo]]
+repo = "divyesh-devstree/bucket-backend"
+path = "/home/ubuntu/project/backend/bucket-backend"
+type = "node-pm2"
+port = 8888
 ```
 
-| Column | Value |
-| --- | --- |
-| `repo` | `owner/name` for GitHub, or the `https://` URL for GitLab (no token in it) |
-| `branch` | Branch that is cloned and deploys on push |
-| `app_dir` | App folder on the server (absolute path) |
-| `pm2_apps`, `static_src`, `static_target` | Optional, for the deploy hooks; `-` or empty means none |
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `repo` | yes | `owner/name` for GitHub, or the `https://` URL for GitLab (no token in it) |
+| `path` | yes | Clone location on the server |
+| `branch` | yes, here or in `[defaults]` | Cloned branch, and the only branch that can deploy |
+| `name` | no | Deployment group and role name. Default: the repo name. Must be unique |
+| `type` | no | `node-pm2`, `nextjs-pm2`, `static` or `docker`: picks the deploy template |
+| `port` | no | Port the app listens on. Two repos can't share one |
+| `node_version` | no | Node version to build and run with, e.g. `"22"` |
+| `auth` | no | `token` (default) or `ssh` |
+| `deploy` | no | `false`: clone only, no CodeDeploy group or role |
+| `archived` | no | `true`: kept for the record, skipped by every command |
+| `owner` | no | Who to ask about the app |
+| `pm2_apps`, `static_src`, `static_target` | no | For today's deploy hooks |
 
-Lines starting with `#` are ignored. Repo names must be unique: they become the deployment group names.
-carbon checks the whole file first and lists every problem before it does anything.
+`[defaults]` can set `branch`, `auth`, `type` and `node_version` for every repo.
+A misspelt or unknown field is an error, and carbon lists every problem in the file before it does anything.
+
+Coming from `codedeploy-setup`'s `repos.csv`? Convert it once:
+
+```bash
+carbon import repos.csv --server-name devstree-development-001 --codedeploy-app devstree-dev -o repos.toml
+```
 
 ## 1. Clone the repos (server)
 
 ```bash
-carbon clone repos.csv --check     # test access and branches, clone nothing
-carbon clone repos.csv             # asks for a GitHub token (and a GitLab token if needed)
-carbon clone repos.csv --only bucket-backend
-carbon clone repos.csv --auth ssh  # use the user's SSH keys (deploy keys) instead of tokens
+carbon clone repos.toml --check     # test access and branches, clone nothing
+carbon clone repos.toml             # asks for your GitHub token once
+carbon clone repos.toml --only bucket-backend
 ```
 
-Tokens stay in memory: they are never written to disk or `.git/config`, so the runbook rule holds.
-Set `GH_TOKEN` / `GL_TOKEN` to skip the questions. Existing folders are skipped. Run it as `ubuntu`, not root.
+Clones use **your own token** by default. carbon asks once per run, and only if something is left to clone.
+It asks a second time only if a GitLab repo needs cloning, since that needs a GitLab token.
+The token stays in memory: it is never written to disk or `.git/config`, so the runbook rule holds.
+To skip the question, set `GH_TOKEN` / `GL_TOKEN` or be logged in with `gh`.
+`auth = "ssh"` (or `--auth ssh`) uses your SSH keys instead.
+
+Existing folders are skipped. If `[server] user` is set, carbon only runs as that user.
 
 ## 2. Install server software (server)
 
@@ -82,18 +108,18 @@ Private repo: run with `sudo -E` and `GITHUB_TOKEN` set.
 ## 3. Set up CodeDeploy (AWS CloudShell)
 
 ```bash
-cp .env.template .env && nano .env           # same values as codedeploy-setup's .env
-carbon aws setup --env .env --repos repos.csv --dry-run   # reads AWS, prints every change
-carbon aws setup --env .env --repos repos.csv
+cp .env.template .env && nano .env           # account, region, bucket, role names, GitHub owners
+carbon aws setup --env .env --repos repos.toml --dry-run   # reads AWS, prints every change
+carbon aws setup --env .env --repos repos.toml
 ```
 
 It creates what's missing:
 
 - S3 bucket for bundles: private, bundles expire after `BUNDLE_RETENTION_DAYS`
 - CodeDeploy service role; bucket read and SSM access on the server's existing role; the server tag
-- CodeDeploy application and one deployment group per repo
+- CodeDeploy application and one deployment group per repo (except `deploy = false`)
 - **One deploy role per GitHub repo** (`gh-deploy-<app>-<repo>`). It accepts only pushes to that repo's
-  branch from the csv, and can only deploy to that repo's group. The old shared role trusted every repo
+  branch from `repos.toml`, and can only deploy to that repo's group. The old shared role trusted every repo
   of 5 accounts and could deploy anywhere; carbon leaves it alone, so delete it once every workflow
   uses its own role.
 - The CodeDeploy agent, through SSM, if it isn't running. It is only restarted when it was just
@@ -110,5 +136,5 @@ go build -o bin/carbon .
 git tag v0.1.0 && git push --tags   # the release workflow builds and publishes the binaries
 ```
 
-Layout: `cmd/` (one file per command), `internal/repos` (csv), `internal/awspolicy` (IAM documents),
+Layout: `cmd/` (one file per command), `internal/repos` (repos.toml, csv import), `internal/awspolicy` (IAM documents),
 `internal/awscli` (runs `aws`, dry-run), `internal/envfile`, `scripts/` (install scripts).

@@ -5,50 +5,125 @@ import (
 	"testing"
 )
 
+const sample = `
+[server]
+name = "devstree-development-001"
+user = "ubuntu"
+codedeploy_app = "devstree-dev"
+
+[defaults]
+branch = "development"
+node_version = "24"
+
+[[repo]]
+repo = "divyesh-devstree/bucket-backend"
+path = "/home/ubuntu/project/backend/bucket-backend"
+type = "node-pm2"
+port = 8888
+pm2_apps = ["bucket-backend:8888"]
+owner = "divyesh"
+
+[[repo]]
+repo = "owner/site.git"
+name = "site-web"
+branch = "main"
+path = "/home/ubuntu/project/frontend/site"
+type = "static"
+static_src = "dist"
+static_target = "/var/www/html/site/dist"
+node_version = "22"
+
+[[repo]]
+repo = "https://git.devstree.in/team/sub/e-47-punch-in.git"
+branch = "main"
+path = "/home/ubuntu/project/backend/e47"
+type = "docker"
+auth = "ssh"
+deploy = false
+
+[[repo]]
+repo = "owner/old"
+path = "/home/ubuntu/project/backend/bucket-backend"
+port = 8888
+archived = true
+`
+
 func TestParse(t *testing.T) {
-	in := "\ufeffrepo,branch,app_dir,pm2_apps,static_src,static_target\r\n" +
-		"# comment\n\n" +
-		"divyesh-devstree/bucket-backend,development,/home/ubuntu/project/backend/bucket-backend,bucket-backend:8888,,\n" +
-		"owner/site.git,main,/home/ubuntu/project/frontend/site,-,dist,/var/www/html/site/dist\n" +
-		"https://git.devstree.in/team/sub/e-47-punch-in.git,main,/home/ubuntu/project/backend/e47\n"
-	got, err := Parse(strings.NewReader(in))
+	c, err := Parse("t", []byte(sample))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 {
-		t.Fatalf("got %d repos", len(got))
+	if c.Server.CodeDeployApp != "devstree-dev" || c.Server.User != "ubuntu" || len(c.Repos) != 3 || c.Archived != 1 {
+		t.Fatalf("config: %+v", c)
 	}
-	b := got[0]
-	if !b.GitHub() || b.Owner != "divyesh-devstree" || b.Name != "bucket-backend" || b.PM2Apps[0] != "bucket-backend:8888" {
+	b := c.Repos[0]
+	if !b.GitHub() || b.GHOwner != "divyesh-devstree" || b.Name != "bucket-backend" || b.Branch != "development" ||
+		b.NodeVersion != "24" || b.Auth != "token" || !b.Deploy || b.Port != 8888 || b.Owner != "divyesh" {
 		t.Errorf("bucket: %+v", b)
 	}
-	if b.HTTPSURL() != "https://github.com/divyesh-devstree/bucket-backend.git" || b.SSHURL() != "git@github.com:divyesh-devstree/bucket-backend.git" {
-		t.Errorf("bucket urls: %s %s", b.HTTPSURL(), b.SSHURL())
+	if b.CloneURL() != "https://github.com/divyesh-devstree/bucket-backend.git" {
+		t.Errorf("bucket url %s", b.CloneURL())
 	}
-	if got[1].Name != "site" || len(got[1].PM2Apps) != 0 || got[1].StaticSrc != "dist" {
-		t.Errorf("site: %+v", got[1])
+	s := c.Repos[1]
+	if s.Name != "site-web" || s.RepoName != "site" || s.Branch != "main" || s.NodeVersion != "22" {
+		t.Errorf("site: %+v", s)
 	}
-	g := got[2]
-	if g.GitHub() || g.Host != "git.devstree.in" || g.Name != "e-47-punch-in" || g.SSHURL() != "git@git.devstree.in:team/sub/e-47-punch-in.git" {
-		t.Errorf("gitlab: %+v %s", g, g.SSHURL())
+	g := c.Repos[2]
+	if g.GitHub() || g.Deploy || g.Name != "e-47-punch-in" || g.CloneURL() != "git@git.devstree.in:team/sub/e-47-punch-in.git" {
+		t.Errorf("gitlab: %+v %s", g, g.CloneURL())
+	}
+}
+
+func TestUnknownFieldIsAnError(t *testing.T) {
+	_, err := Parse("t", []byte("[[repo]]\nrepo = \"a/b\"\nbrnach = \"main\"\npath = \"/x\"\n"))
+	if err == nil || !strings.Contains(err.Error(), "unknown field") || !strings.Contains(err.Error(), "brnach") {
+		t.Fatalf("got %v", err)
+	}
+	_, err = Parse("t", []byte("[[repo]]\nrepo = \"a/b\"\nshared = [\"uploads\"]\npath = \"/x\"\nbranch=\"m\"\n"))
+	if err == nil || !strings.Contains(err.Error(), "shared") {
+		t.Fatalf("removed field accepted: %v", err)
 	}
 }
 
 func TestParseErrors(t *testing.T) {
-	in := "a/b,main,relative/dir\n" +
-		"a/c,,/x/c\n" +
-		"https://tok@github.com/a/d,main,/x/d\n" +
-		"a/e,main,/x/e,,dist,\n" +
-		"a/f,main,/x/f\n" +
-		"other/f,main,/x/g\n" +
-		"a/h,main,/x/f\n" +
-		"a/i,main,/x/i,,,,extra\n"
-	_, err := Parse(strings.NewReader(in))
+	in := `
+[[repo]]
+repo = "a/b"
+path = "relative"
+[[repo]]
+repo = "a/c"
+path = "/x/c"
+[[repo]]
+repo = "https://tok@github.com/a/d"
+branch = "main"
+path = "/x/d"
+[[repo]]
+repo = "a/e"
+branch = "main"
+path = "/x/e"
+static_src = "dist"
+type = "lambda"
+auth = "password"
+node_version = "latest"
+port = 70000
+[[repo]]
+repo = "a/f"
+branch = "main"
+path = "/x/f"
+port = 3000
+[[repo]]
+repo = "other/f"
+branch = "main"
+path = "/x/f"
+port = 3000
+`
+	_, err := Parse("t", []byte(in))
 	if err == nil {
 		t.Fatal("expected errors")
 	}
-	for _, want := range []string{"line 1: app_dir", "line 2: branch", "line 3: repo", "line 4: set both",
-		"line 6: repo name \"f\" is already used on line 5", "line 7: app_dir /x/f is already used", "line 8: 7 columns"} {
+	for _, want := range []string{"repo #1 (b): branch", "repo #1 (b): path", "repo #2 (c): branch", "repo #3: repo",
+		"set both static_src", `type "lambda"`, "auth must be", "node_version", "port 70000",
+		`repo #6 (f): name "f" is already used by repo #5`, "path /x/f is already used", "port 3000 is already used"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("missing %q in:\n%v", want, err)
 		}
@@ -56,11 +131,11 @@ func TestParseErrors(t *testing.T) {
 }
 
 func TestFilter(t *testing.T) {
-	all, _ := Parse(strings.NewReader("a/one,main,/x/1\na/two,main,/x/2\n"))
-	if got, _ := Filter(all, []string{"TWO"}); len(got) != 1 || got[0].Name != "two" {
+	c, _ := Parse("t", []byte("[defaults]\nbranch=\"m\"\n[[repo]]\nrepo=\"a/one\"\npath=\"/x/1\"\n[[repo]]\nrepo=\"a/two\"\npath=\"/x/2\"\n"))
+	if got, _ := Filter(c.Repos, []string{"TWO"}); len(got) != 1 || got[0].Name != "two" {
 		t.Errorf("filter: %+v", got)
 	}
-	if _, err := Filter(all, []string{"three"}); err == nil {
+	if _, err := Filter(c.Repos, []string{"three"}); err == nil {
 		t.Error("expected an error for an unknown name")
 	}
 }

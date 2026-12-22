@@ -20,7 +20,8 @@ import (
 )
 
 // Settings read from the .env file (same names as codedeploy-setup/.env.template).
-var awsRequired = []string{"AWS_ACCOUNT_ID", "REGION", "INSTANCE_PRIVATE_IP", "APP", "S3_BUCKET",
+// APP may instead come from [server] codedeploy_app in repos.toml.
+var awsRequired = []string{"AWS_ACCOUNT_ID", "REGION", "INSTANCE_PRIVATE_IP", "S3_BUCKET",
 	"BUNDLE_RETENTION_DAYS", "SERVICE_ROLE", "EC2_ROLE", "GH_OWNERS"}
 
 type awsOpts struct {
@@ -51,14 +52,15 @@ It creates what is missing and never deletes anything:
     deploy branch and may only deploy to that repo's group
   - the CodeDeploy agent on the server (through SSM), if it isn't running
 
-Run with --dry-run first: it reads AWS and prints every change it would make.`,
-		Example: `  carbon aws setup --env .env --repos repos.csv --dry-run
-  carbon aws setup --env .env --repos repos.csv`,
+Repos with deploy = false get nothing. Run with --dry-run first: it reads AWS and prints
+every change it would make.`,
+		Example: `  carbon aws setup --env .env --repos repos.toml --dry-run
+  carbon aws setup --env .env --repos repos.toml`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error { return runAWSSetup(o, cmd.OutOrStdout()) },
 	}
 	setup.Flags().StringVar(&o.envFile, "env", ".env", "settings file (codedeploy-setup .env format)")
-	setup.Flags().StringVar(&o.reposFile, "repos", "repos.csv", "repos csv")
+	setup.Flags().StringVar(&o.reposFile, "repos", "repos.toml", "repos file")
 	setup.Flags().BoolVar(&o.dryRun, "dry-run", false, "read AWS and print the changes, change nothing")
 	setup.Flags().BoolVar(&o.skipAgent, "skip-agent", false, "don't check or install the CodeDeploy agent")
 	awsCmd.AddCommand(setup)
@@ -115,15 +117,31 @@ func runAWSSetup(o *awsOpts, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	list, err := repos.Load(o.reposFile)
+	rc, err := repos.Load(o.reposFile)
 	if err != nil {
 		return err
 	}
 	// every check before the first change
-	for _, r := range list {
-		if r.GitHub() && cfg.Owners[strings.ToLower(r.Owner)] == "" {
-			return fmt.Errorf("repos csv line %d: owner %s is not in GH_OWNERS", r.Line, r.Owner)
+	switch app := rc.Server.CodeDeployApp; {
+	case app != "" && cfg.App != "" && app != cfg.App:
+		return fmt.Errorf("[server] codedeploy_app is %s but APP in %s is %s: keep one", app, o.envFile, cfg.App)
+	case app != "":
+		cfg.App = app
+	case cfg.App == "":
+		return fmt.Errorf("set [server] codedeploy_app in %s (or APP in %s)", o.reposFile, o.envFile)
+	}
+	var list []repos.Repo
+	for _, r := range rc.Repos {
+		if !r.Deploy {
+			continue
 		}
+		if r.GitHub() && cfg.Owners[strings.ToLower(r.GHOwner)] == "" {
+			return fmt.Errorf("%s: GitHub owner %s is not in GH_OWNERS", r.Label(), r.GHOwner)
+		}
+		list = append(list, r)
+	}
+	if len(list) == 0 {
+		return errors.New("no repo has deploy enabled")
 	}
 
 	a := &awscli.CLI{Region: cfg.Region, DryRun: o.dryRun, Out: out}
@@ -272,7 +290,7 @@ func runAWSSetup(o *awsOpts, out io.Writer) error {
 			continue
 		}
 		role := awspolicy.RoleName(cfg.RolePrefix, cfg.App, r.Name)
-		trust := awspolicy.GitHubRepoTrust(cfg.Account, r.Owner, cfg.Owners[strings.ToLower(r.Owner)], r.Name, r.Branch)
+		trust := awspolicy.GitHubRepoTrust(cfg.Account, r.GHOwner, cfg.Owners[strings.ToLower(r.GHOwner)], r.RepoName, r.Branch)
 		if err := ensureRole(a, out, role, trust, true); err != nil {
 			return err
 		}
@@ -281,7 +299,7 @@ func runAWSSetup(o *awsOpts, out io.Writer) error {
 			"--policy-document", awspolicy.DeployOne(cfg.Region, cfg.Account, cfg.Bucket, cfg.App, r.Name)); err != nil {
 			return err
 		}
-		rows = append(rows, row{r.Owner + "/" + r.Name, r.Branch, "arn:aws:iam::" + cfg.Account + ":role/" + role})
+		rows = append(rows, row{r.GHOwner + "/" + r.RepoName, r.Branch, "arn:aws:iam::" + cfg.Account + ":role/" + role})
 	}
 
 	// ------------------------------------------------------------ agent
