@@ -1,44 +1,53 @@
 # carbon
 
-Sets up a Devstree dev server with three commands:
+Set up Ubuntu VMs:
 
 | Where | Command | What it does |
 | --- | --- | --- |
-| Server, as `ubuntu` | `carbon clone repos.toml` | Clones every app repo into its path, on its branch |
 | Server, with `sudo` | `sudo carbon install all` | Installs git, nginx (+ certbot) and PostgreSQL with the latest scripts from this repo |
+| Server, as `ubuntu` | `carbon clone repos.toml` | Clones every app repo into its path, on its branch |
 | AWS CloudShell | `carbon aws setup` | Creates the CodeDeploy bucket, roles, application, one group and one deploy role per repo |
 
 Every command is safe to run again: it skips what exists and never deletes anything.
 
 ## Install
 
+**On the server** (installs to `/usr/local/bin`):
+
 ```bash
-URL=https://raw.githubusercontent.com/tejus-devstree/carbon/HEAD/get.sh
-curl -fsSL $URL | sudo bash      # server: installs to /usr/local/bin
-curl -fsSL $URL | bash           # CloudShell: installs to ~/.local/bin
+curl -fsSL https://raw.githubusercontent.com/tejus-devstree/carbon/HEAD/get.sh | sudo bash
 carbon --version
 ```
 
-While the repo is private, read the token without echoing it, and pass it along:
+**In AWS CloudShell** (installs to `~/.local/bin`):
 
 ```bash
-read -rsp 'GitHub token: ' GITHUB_TOKEN; export GITHUB_TOKEN; echo
-curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" $URL | sudo -E bash
+curl -fsSL https://raw.githubusercontent.com/tejus-devstree/carbon/HEAD/get.sh | bash
+carbon --version
 ```
 
-`get.sh` checks the download against the release's `SHA256SUMS`. Pick a version with `CARBON_VERSION=v0.1.0`.
+`get.sh` checks the download against the release's `SHA256SUMS`.
 
 ### Upgrade
 
+**On the server:**
+
 ```bash
-carbon upgrade --check             # is there a newer release? changes nothing
-sudo carbon upgrade                # server (CloudShell: without sudo)
-sudo carbon upgrade --to v0.1.2    # a specific version, also to go back
+sudo carbon upgrade
 ```
+
+**In AWS CloudShell:**
+
+```bash
+carbon upgrade
+```
+
+To see whether there is a newer release without installing it, run `carbon upgrade --check`.
+For a specific version, also to go back, add `--to`, e.g. `--to v0.1.3`.
 
 The download is checked against `SHA256SUMS` and test-run before it replaces the current binary.
 This upgrades carbon only. nginx, git and PostgreSQL are upgraded with `apt`, as usual.
-v0.1.2 and older have no `upgrade` command: run `get.sh` again once.
+v0.1.2 and older have no `upgrade` command: run the install command again once.
 
 ## repos.toml
 
@@ -83,54 +92,88 @@ Coming from `codedeploy-setup`'s `repos.csv`? Convert it once:
 carbon import repos.csv --server-name devstree-development-001 --codedeploy-app devstree-dev -o repos.toml
 ```
 
-## 1. Clone the repos (server)
+## 1. Install server software (server)
+
+Git, nginx (with certbot) and PostgreSQL 18:
 
 ```bash
-carbon clone repos.toml --check     # test access and branches, clone nothing
-carbon clone repos.toml             # asks for your GitHub token once
-carbon clone repos.toml --only bucket-backend
+sudo carbon install all
 ```
 
-Clones use **your own token** by default. carbon asks once per run, and only if something is left to clone.
-It asks a second time only if a GitLab repo needs cloning, since that needs a GitLab token.
-The token stays in memory: carbon never writes it to disk or `.git/config`.
-To skip the question, pass a file with `--env`, set `GH_TOKEN` / `GL_TOKEN`, or be logged in with `gh`:
+To install only some of them, name them: `git`, `nginx`, `postgres`. Useful options:
 
-```bash
-# .env, chmod 600, never committed:   GH_TOKEN=ghp_...   (and GL_TOKEN=... for GitLab)
-carbon clone repos.toml --env .env
-```
+| Option | What it does |
+| --- | --- |
+| `--dry-run` | Prints the scripts, runs nothing |
+| `--pg-version 17` | Another PostgreSQL major version |
+| `--ref <branch, tag or commit>` | Takes the scripts from there instead of the default branch |
+| `--source embedded` | Uses the scripts built into this binary (offline) |
 
-The file is a stored token, so delete it once the clones are done.
-`auth = "ssh"` (or `--auth ssh`) uses your SSH keys instead.
+The scripts live in [`scripts/`](scripts) and are downloaded from GitHub, so a fix to a script works without a
+new release. carbon prints the commit and the script's sha256 first.
 
-Existing folders are skipped. If `[server] user` is set, carbon only runs as that user.
-
-## 2. Install server software (server)
-
-```bash
-sudo carbon install all                      # git, nginx + certbot, PostgreSQL 18
-sudo carbon install git                      # only git, enough for carbon clone
-sudo carbon install postgres --pg-version 18
-carbon install nginx --dry-run               # print the script that would run
-sudo carbon install nginx --source embedded  # the copy built into this binary (offline)
-```
-
-The scripts live in [`scripts/`](scripts). By default carbon downloads them from the default branch on GitHub (`--ref` picks another),
-so a fix to a script works without a new release. It prints the commit and the script's sha256 first.
-Private repo: run with `sudo -E` and `GITHUB_TOKEN` set.
-
-- **git**: from apt (Ubuntu) or dnf (Amazon Linux). The other two only support Ubuntu.
+- **git**: Ubuntu's package. `carbon clone` needs it.
 - **nginx**: Ubuntu's package, plus certbot and its Route 53 plugin (for the `dev1` wildcard certificate),
   and the `/var/www/letsencrypt` webroot. The config itself comes from the server's nginx repo through CI/CD.
 - **postgres**: Ubuntu's package if it has the version, otherwise the PostgreSQL apt repo. Localhost only;
   existing clusters are never touched.
 
-## 3. Set up CodeDeploy (AWS CloudShell)
+## 2. Clone the repos (server)
+
+Test access and branches first. This clones nothing:
 
 ```bash
-cp .env.template .env && nano .env           # account, region, bucket, role names, GitHub owners
-carbon aws setup --env .env --repos repos.toml --dry-run   # reads AWS, prints every change
+carbon clone repos.toml --check
+```
+
+Then clone:
+
+```bash
+carbon clone repos.toml
+```
+
+Add `--only bucket-backend,Bucket` to clone just those repos. Existing folders are skipped.
+If `[server] user` is set, carbon only clones as that user.
+
+Clones use **your own token** by default. carbon asks once per run, and only if something is left to clone.
+It asks a second time only if a GitLab repo needs cloning, since that needs a GitLab token.
+The token stays in memory: carbon never writes it to disk or `.git/config`.
+
+To skip the question, set `GH_TOKEN` / `GL_TOKEN`, be logged in with `gh`, or put the token in a file:
+
+```bash
+(umask 077; touch .env)
+nano .env
+```
+
+Add the line `GH_TOKEN=ghp_...` (and `GL_TOKEN=...` for GitLab), then:
+
+```bash
+carbon clone repos.toml --env .env
+```
+
+Delete the file once the clones are done: it is a stored token.
+`auth = "ssh"` (or `--auth ssh`) uses your SSH keys instead.
+
+## 3. Set up CodeDeploy (AWS CloudShell)
+
+Upload your `repos.toml` to CloudShell, then create the settings file and fill in the account, region, bucket,
+role names and GitHub owners:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tejus-devstree/carbon/HEAD/.env.template -o .env
+nano .env
+```
+
+Dry run: reads AWS and prints every change, changes nothing:
+
+```bash
+carbon aws setup --env .env --repos repos.toml --dry-run
+```
+
+If that looks right, apply it:
+
+```bash
 carbon aws setup --env .env --repos repos.toml
 ```
 
@@ -151,10 +194,18 @@ GitLab repos get a deployment group but no deploy role yet.
 
 ## Development
 
+Tests include clone against local git repos and aws setup against a fake `aws`:
+
 ```bash
-go test ./...                       # includes clone against local git repos and aws setup against a fake aws
+go test ./...
 go build -o bin/carbon .
-git tag v0.1.0 && git push --tags   # the release workflow builds and publishes the binaries
+```
+
+To release, push a tag. The release workflow builds and publishes the binaries:
+
+```bash
+git tag vX.Y.Z
+git push origin vX.Y.Z
 ```
 
 Layout: `cmd/` (one file per command), `internal/repos` (repos.toml, csv import), `internal/awspolicy` (IAM documents),
