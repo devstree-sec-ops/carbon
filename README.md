@@ -4,7 +4,7 @@ Set up Ubuntu VMs:
 
 | Where | Command | What it does |
 | --- | --- | --- |
-| Server, with `sudo` | `sudo carbon install all` | Installs git, nginx (+ certbot) and PostgreSQL with the latest scripts from this repo |
+| Server, with `sudo` | `sudo carbon install all` | Installs git, Node.js, PM2, nginx (+ certbot) and PostgreSQL with the latest scripts from this repo |
 | Server, as `ubuntu` | `carbon clone repos.toml` | Clones every app repo into its path, on its branch |
 | AWS CloudShell | `carbon aws setup` | Creates the CodeDeploy bucket, roles, application, one group and one deploy role per repo |
 
@@ -79,17 +79,18 @@ A misspelt or unknown field is an error, and carbon lists every problem in the f
 
 ## 1. Install server software (server)
 
-Git, nginx (with certbot) and PostgreSQL 18:
+Git, Node.js (previous LTS, through nvm), PM2, nginx (with certbot) and PostgreSQL 18:
 
 ```bash
 sudo carbon install all
 ```
 
-To install only some of them, name them: `git`, `nginx`, `postgres`. Useful options:
+To install only some of them, name them: `git`, `node`, `nginx`, `postgres`. Useful options:
 
 | Option | What it does |
 | --- | --- |
 | `--dry-run` | Prints the scripts, runs nothing |
+| `--node-version lts` | The latest LTS instead of the previous one, or a version like `24` |
 | `--pg-version 17` | Another PostgreSQL major version |
 | `--ref <branch, tag or commit>` | Takes the scripts from there instead of the default branch |
 | `--source embedded` | Uses the scripts built into this binary (offline) |

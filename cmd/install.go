@@ -20,6 +20,7 @@ import (
 // Software carbon can install, and the script for each (in scripts/).
 var installables = []struct{ name, script, about string }{
 	{"git", "install-git.sh", "git, needed by carbon clone (Ubuntu and Amazon Linux)"},
+	{"node", "install-node.sh", "nvm, Node.js (previous LTS) and PM2, for the user who runs sudo"},
 	{"nginx", "install-nginx.sh", "nginx and certbot (Ubuntu only); config comes from the nginx repo"},
 	{"postgres", "install-postgres.sh", "PostgreSQL, localhost only (Ubuntu only)"},
 }
@@ -28,8 +29,8 @@ var installables = []struct{ name, script, about string }{
 var scriptsRepo = "tejus-devstree/carbon"
 
 type installOpts struct {
-	source, ref, repo, pgVersion string
-	dryRun                       bool
+	source, ref, repo, pgVersion, nodeVersion string
+	dryRun                                    bool
 }
 
 func init() {
@@ -40,13 +41,14 @@ func init() {
 	}
 	c := &cobra.Command{
 		Use:   "install <software>... | all",
-		Short: "Install git, nginx and PostgreSQL with the latest scripts from GitHub (run on the server with sudo)",
+		Short: "Install git, Node.js, PM2, nginx and PostgreSQL with the latest scripts from GitHub (run on the server with sudo)",
 		Long: "Installs server software with the scripts in the carbon repo's scripts/ folder.\n" +
 			"By default the latest version is downloaded from the default branch on GitHub (--ref), so a fixed\n" +
 			"script takes effect without a new carbon release. The commit and checksum are printed first.\n\n" +
 			"Software:\n" + strings.Join(names, "\n") + "\n\n" +
 			"Private repo: set GITHUB_TOKEN (read access) or use --source embedded.",
 		Example: `  sudo carbon install all
+  sudo carbon install node --node-version lts   # the latest LTS
   sudo carbon install postgres --pg-version 18
   carbon install nginx --dry-run              # print the script, run nothing
   sudo carbon install nginx --source embedded # the copy inside this carbon binary`,
@@ -57,6 +59,7 @@ func init() {
 	c.Flags().StringVar(&o.ref, "ref", "HEAD", "branch, tag or commit to take the scripts from (HEAD: the default branch)")
 	c.Flags().StringVar(&o.repo, "scripts-repo", scriptsRepo, "GitHub repo (owner/name) that holds scripts/")
 	c.Flags().StringVar(&o.pgVersion, "pg-version", "18", "PostgreSQL major version")
+	c.Flags().StringVar(&o.nodeVersion, "node-version", "previous-lts", "previous-lts, lts (latest) or a version like 24")
 	c.Flags().BoolVar(&o.dryRun, "dry-run", false, "print the scripts instead of running them")
 	rootCmd.AddCommand(c)
 }
@@ -67,6 +70,9 @@ func runInstall(o *installOpts, args []string) error {
 	}
 	if !regexp.MustCompile(`^[0-9]+$`).MatchString(o.pgVersion) {
 		return errors.New("--pg-version must be a number like 18")
+	}
+	if !regexp.MustCompile(`^(previous-lts|lts|[0-9]+(\.[0-9]+){0,2})$`).MatchString(o.nodeVersion) {
+		return errors.New("--node-version must be previous-lts, lts or a version like 24")
 	}
 	var picked []string
 	for _, a := range args {
@@ -110,7 +116,7 @@ func runInstall(o *installOpts, args []string) error {
 			fmt.Println(string(body))
 			continue
 		}
-		if err := runScript(s, body, "PG_VERSION="+o.pgVersion); err != nil {
+		if err := runScript(s, body, "PG_VERSION="+o.pgVersion, "CARBON_NODE_VERSION="+o.nodeVersion); err != nil {
 			return fmt.Errorf("%s failed: %w", s, err)
 		}
 	}
