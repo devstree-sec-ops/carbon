@@ -41,7 +41,7 @@ func init() {
 		Use:   "install <software>... | all",
 		Short: "Install nginx and PostgreSQL with the latest scripts from GitHub (run on the server with sudo)",
 		Long: "Installs server software with the scripts in the carbon repo's scripts/ folder.\n" +
-			"By default the latest version is downloaded from GitHub (--ref, default main), so a fixed\n" +
+			"By default the latest version is downloaded from the default branch on GitHub (--ref), so a fixed\n" +
 			"script takes effect without a new carbon release. The commit and checksum are printed first.\n\n" +
 			"Software:\n" + strings.Join(names, "\n") + "\n\n" +
 			"Private repo: set GITHUB_TOKEN (read access) or use --source embedded.",
@@ -53,7 +53,7 @@ func init() {
 		RunE: func(cmd *cobra.Command, args []string) error { return runInstall(o, args) },
 	}
 	c.Flags().StringVar(&o.source, "source", "github", "github (latest scripts) or embedded (the copy in this binary)")
-	c.Flags().StringVar(&o.ref, "ref", "main", "branch, tag or commit to take the scripts from")
+	c.Flags().StringVar(&o.ref, "ref", "HEAD", "branch, tag or commit to take the scripts from (HEAD: the default branch)")
 	c.Flags().StringVar(&o.repo, "scripts-repo", scriptsRepo, "GitHub repo (owner/name) that holds scripts/")
 	c.Flags().StringVar(&o.pgVersion, "pg-version", "18", "PostgreSQL major version")
 	c.Flags().BoolVar(&o.dryRun, "dry-run", false, "print the scripts instead of running them")

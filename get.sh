@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs the carbon binary from the GitHub release.
-#   curl -fsSL https://raw.githubusercontent.com/tejus-devstree/carbon/main/get.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/tejus-devstree/carbon/HEAD/get.sh | bash
 # Private repo: export GITHUB_TOKEN=<token with read access> first.
 # CARBON_VERSION=v0.1.0 picks a version (default: latest). CARBON_DIR picks the folder
 # (default: /usr/local/bin as root or with sudo, else ~/.local/bin).
