@@ -81,8 +81,15 @@ carbon clone repos.toml --only bucket-backend
 
 Clones use **your own token** by default. carbon asks once per run, and only if something is left to clone.
 It asks a second time only if a GitLab repo needs cloning, since that needs a GitLab token.
-The token stays in memory: it is never written to disk or `.git/config`, so the runbook rule holds.
-To skip the question, set `GH_TOKEN` / `GL_TOKEN` or be logged in with `gh`.
+The token stays in memory: carbon never writes it to disk or `.git/config`.
+To skip the question, pass a file with `--env`, set `GH_TOKEN` / `GL_TOKEN`, or be logged in with `gh`:
+
+```bash
+# .env, chmod 600, never committed:   GH_TOKEN=ghp_...   (and GL_TOKEN=... for GitLab)
+carbon clone repos.toml --env .env
+```
+
+The file is a stored token, so delete it once the clones are done.
 `auth = "ssh"` (or `--auth ssh`) uses your SSH keys instead.
 
 Existing folders are skipped. If `[server] user` is set, carbon only runs as that user.

@@ -9,16 +9,19 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"github.com/tejus-devstree/carbon/internal/envfile"
 	"github.com/tejus-devstree/carbon/internal/repos"
 )
 
 type cloneOpts struct {
 	check     bool
 	auth      string
+	envFile   string
 	only      []string
 	allowRoot bool
 }
@@ -34,17 +37,19 @@ Folders that already exist are skipped, so it is safe to run again after adding 
 Authentication is your own token by default (auth = "token"):
   carbon asks once for a GitHub token, and once for a GitLab token if a GitLab repo
   needs cloning, and only when something is left to clone. The token stays in memory:
-  it is never written to disk or .git/config. Skip the question by setting GH_TOKEN /
-  GL_TOKEN, or by being logged in with the gh command.
+  carbon never writes it to disk or .git/config. Skip the question with --env <file>
+  (GH_TOKEN=... / GL_TOKEN=...), the same variables in the environment, or a gh login.
 auth = "ssh" in the file (or --auth ssh) uses the user's SSH keys instead.`,
 		Example: `  carbon clone repos.toml --check        # test access and branches, clone nothing
   carbon clone repos.toml
+  carbon clone repos.toml --env .env     # take the tokens from a file
   carbon clone repos.toml --only bucket-backend --only nexa-admin`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return runClone(o, args[0]) },
 	}
 	c.Flags().BoolVar(&o.check, "check", false, "only test access and branch for each repo; clone nothing")
 	c.Flags().StringVar(&o.auth, "auth", "", "token or ssh for every repo (default: each repo's auth, else token)")
+	c.Flags().StringVar(&o.envFile, "env", "", "file with GH_TOKEN=... and/or GL_TOKEN=... (keep it chmod 600)")
 	c.Flags().StringSliceVar(&o.only, "only", nil, "only these repo names (repeat or comma separate)")
 	c.Flags().BoolVar(&o.allowRoot, "allow-root", false, "allow root when [server] user is not set")
 	rootCmd.AddCommand(c)
@@ -53,6 +58,9 @@ auth = "ssh" in the file (or --auth ssh) uses the user's SSH keys instead.`,
 func runClone(o *cloneOpts, file string) error {
 	if o.auth != "" && o.auth != "token" && o.auth != "ssh" {
 		return errors.New("--auth must be token or ssh")
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		return errors.New("git is not installed: sudo apt install git (Ubuntu) or sudo dnf install git (Amazon Linux)")
 	}
 	cfg, err := repos.Load(file)
 	if err != nil {
@@ -87,26 +95,21 @@ func runClone(o *cloneOpts, file string) error {
 		return nil
 	}
 
-	g := &gitRunner{env: append(os.Environ(), "GIT_TERMINAL_PROMPT=0"), quiet: o.check}
-	if err := g.setupAuth(todo); err != nil {
+	g := &gitRunner{env: append(os.Environ(), "GIT_TERMINAL_PROMPT=0")}
+	fileTokens, err := loadTokens(o.envFile)
+	if err != nil {
+		return err
+	}
+	if err := g.setupAuth(todo, fileTokens); err != nil {
 		return err
 	}
 
+	if o.check {
+		return g.checkAll(todo)
+	}
 	failed := 0
 	for _, r := range todo {
 		url := r.CloneURL()
-		if o.check {
-			status := "OK"
-			switch g.run("ls-remote", "--exit-code", "--heads", url, r.Branch) {
-			case 0:
-			case 2:
-				status, failed = "NO-BRANCH", failed+1
-			default:
-				status, failed = "NO-ACCESS", failed+1
-			}
-			fmt.Printf("%-10s %-14s %s\n", status, r.Branch, url)
-			continue
-		}
 		if err := os.MkdirAll(filepath.Dir(r.Path), 0o755); err != nil {
 			fmt.Printf("FAIL       %-55s %v\n", r.Path, err)
 			failed++
@@ -122,6 +125,43 @@ func runClone(o *cloneOpts, file string) error {
 	}
 	if failed > 0 {
 		return fmt.Errorf("%d of %d repos failed", failed, len(todo))
+	}
+	return nil
+}
+
+// checkAll tests access and branch of every repo, a few at a time, and prints in file order.
+func (g *gitRunner) checkAll(list []repos.Repo) error {
+	lines, ok := make([]string, len(list)), make([]bool, len(list))
+	slots := make(chan struct{}, 6)
+	var wg sync.WaitGroup
+	for i, r := range list {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			url, status, why := r.CloneURL(), "OK", ""
+			switch code, stderr := g.output("ls-remote", "--exit-code", "--heads", url, "refs/heads/"+r.Branch); code {
+			case 0:
+				ok[i] = true
+			case 2:
+				status = "NO-BRANCH"
+			default:
+				status, why = "NO-ACCESS", "  ("+gitReason(stderr, g.hasToken[r.Host])+")"
+			}
+			lines[i] = fmt.Sprintf("%-10s %-23s %s%s", status, r.Branch, url, why)
+		}()
+	}
+	wg.Wait()
+	failed := 0
+	for i, l := range lines {
+		fmt.Println(l)
+		if !ok[i] {
+			failed++
+		}
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d of %d repos failed", failed, len(list))
 	}
 	return nil
 }
@@ -158,14 +198,14 @@ func existing(r repos.Repo) (string, bool) {
 }
 
 type gitRunner struct {
-	config []string
-	env    []string
-	quiet  bool // hide git's own error output
+	config   []string
+	env      []string
+	hasToken map[string]bool // hosts a token was given for
 }
 
 // setupAuth gets one token per host that the token repos need (asking at most once
 // per host) and tells git to read it from the environment. Nothing is stored.
-func (g *gitRunner) setupAuth(list []repos.Repo) error {
+func (g *gitRunner) setupAuth(list []repos.Repo, fileTokens map[string]string) error {
 	g.config = []string{"-c", "credential.helper=",
 		"-c", "core.sshCommand=ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new"}
 	hostSet := map[string]bool{}
@@ -186,13 +226,18 @@ func (g *gitRunner) setupAuth(list []repos.Repo) error {
 	})
 
 	for n, host := range hosts {
-		tok, err := tokenFor(host)
+		tok, err := tokenFor(host, fileTokens)
 		if err != nil {
 			return err
 		}
 		if tok == "" {
-			continue // public repos need none
+			fmt.Fprintf(os.Stderr, "No token for %s: only public repos will work.\n", host)
+			continue
 		}
+		if g.hasToken == nil {
+			g.hasToken = map[string]bool{}
+		}
+		g.hasToken[host] = true
 		user := "oauth2" // GitLab
 		if host == "github.com" {
 			user = "x-access-token"
@@ -207,11 +252,35 @@ func (g *gitRunner) setupAuth(list []repos.Repo) error {
 
 var ghBin = "gh" // replaced in tests
 
-// tokenFor finds a token for a host: environment, then the gh login, then one question.
-func tokenFor(host string) (string, error) {
+// loadTokens reads the --env file. Its values are never printed.
+func loadTokens(file string) (map[string]string, error) {
+	if file == "" {
+		return nil, nil
+	}
+	v, err := envfile.Load(file)
+	if err != nil {
+		return nil, err
+	}
+	if v["GH_TOKEN"] == "" {
+		v["GH_TOKEN"] = v["GITHUB_TOKEN"]
+	}
+	if v["GH_TOKEN"] == "" && v["GL_TOKEN"] == "" {
+		return nil, fmt.Errorf("%s has no GH_TOKEN or GL_TOKEN", file)
+	}
+	if fi, err := os.Stat(file); err == nil && fi.Mode().Perm()&0o077 != 0 {
+		fmt.Fprintf(os.Stderr, "Warning: other users can read %s. Run: chmod 600 %s\n", file, file)
+	}
+	return v, nil
+}
+
+// tokenFor finds a token for a host: --env file, environment, then the gh login, then one question.
+func tokenFor(host string, fileTokens map[string]string) (string, error) {
 	envName, label := "GL_TOKEN", "GitLab ("+host+")"
 	if host == "github.com" {
 		envName, label = "GH_TOKEN", "GitHub"
+	}
+	if t := strings.TrimSpace(fileTokens[envName]); t != "" {
+		return t, nil
 	}
 	if t := strings.TrimSpace(os.Getenv(envName)); t != "" {
 		return t, nil
@@ -245,9 +314,7 @@ var askSecret = func() ([]byte, error) {
 func (g *gitRunner) run(args ...string) int {
 	c := exec.Command("git", append(append([]string{}, g.config...), args...)...)
 	c.Env = g.env
-	if !g.quiet {
-		c.Stderr = os.Stderr
-	}
+	c.Stderr = os.Stderr
 	if err := c.Run(); err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
@@ -256,4 +323,46 @@ func (g *gitRunner) run(args ...string) int {
 		return 1
 	}
 	return 0
+}
+
+// output runs git and returns its exit code and error output, without showing it.
+func (g *gitRunner) output(args ...string) (int, string) {
+	c := exec.Command("git", append(append([]string{}, g.config...), args...)...)
+	c.Env = g.env
+	var errb strings.Builder
+	c.Stderr = &errb
+	if err := c.Run(); err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			return ee.ExitCode(), errb.String()
+		}
+		return 1, err.Error()
+	}
+	return 0, errb.String()
+}
+
+// gitReason turns git's error output into a short reason.
+func gitReason(stderr string, hadToken bool) string {
+	low := strings.ToLower(stderr)
+	switch {
+	case strings.Contains(low, "terminal prompts disabled") || strings.Contains(low, "could not read username"):
+		if hadToken {
+			return "the token was not accepted"
+		}
+		return "no token given: private repos need one"
+	case strings.Contains(low, "repository not found") || strings.Contains(low, "not found"):
+		return "repo not found, or this token's account can't read it"
+	case strings.Contains(low, "authentication failed") || strings.Contains(low, "invalid username or token"):
+		return "the token was rejected: expired or mistyped?"
+	case strings.Contains(low, "permission denied (publickey)"):
+		return "no SSH key this host accepts"
+	case strings.Contains(low, "could not resolve host") || strings.Contains(low, "timed out") || strings.Contains(low, "connection refused"):
+		return "network: can't reach the host"
+	}
+	for _, l := range strings.Split(strings.TrimSpace(stderr), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			return l
+		}
+	}
+	return "unknown git error"
 }

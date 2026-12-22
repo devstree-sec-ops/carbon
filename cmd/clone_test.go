@@ -143,3 +143,43 @@ func TestCloneWrongUser(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestCloneTokenFromFile(t *testing.T) {
+	root, asked := setupRemote(t, "app")
+	f := writeTOML(t, root, "[[repo]]\nrepo = \"owner/app\"\nbranch = \"main\"\npath = \""+filepath.Join(root, "a")+"\"\n")
+	env := filepath.Join(root, "tokens")
+	for body, want := range map[string]string{"GH_TOKEN=from-file\n": "from-file", "GITHUB_TOKEN=\"alt\"\n": "alt"} {
+		os.WriteFile(env, []byte(body), 0o600)
+		v, err := loadTokens(env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := tokenFor("github.com", v); got != want {
+			t.Errorf("%q gave token %q", body, got)
+		}
+	}
+	if err := runClone(&cloneOpts{envFile: env}, f); err != nil {
+		t.Fatal(err)
+	}
+	if *asked != 0 {
+		t.Error("asked although the file has a token")
+	}
+	os.WriteFile(env, []byte("OTHER=sekret\n"), 0o600)
+	if _, err := loadTokens(env); err == nil || strings.Contains(err.Error(), "sekret") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestGitReason(t *testing.T) {
+	for in, want := range map[string]string{
+		"fatal: could not read Username for 'https://github.com': terminal prompts disabled": "no token given",
+		"remote: Repository not found.":                "can't read it",
+		"fatal: Authentication failed for 'https://x'": "rejected",
+		"fatal: Could not resolve host: github.com":    "network",
+		"git: 'remote-https' is not a git command":     "remote-https",
+	} {
+		if got := gitReason(in, false); !strings.Contains(got, want) {
+			t.Errorf("%q gave %q", in, got)
+		}
+	}
+}
