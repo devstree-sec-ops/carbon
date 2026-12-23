@@ -6,7 +6,9 @@ $ProgressPreference = 'SilentlyContinue'
 
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
 $name = "carbon-windows-$arch.exe"
-$from = 'https://github.com/tejus-devstree/carbon/releases/latest/download'
+# not .../latest/download: those links can lag behind a new release
+$version = (Invoke-RestMethod -UseBasicParsing 'https://api.github.com/repos/tejus-devstree/carbon/releases/latest').tag_name
+$from = "https://github.com/tejus-devstree/carbon/releases/download/$version"
 $dir = Join-Path $env:LOCALAPPDATA 'Programs\carbon'
 $exe = Join-Path $dir 'carbon.exe'
 $tmp = Join-Path $dir 'carbon-download.exe'

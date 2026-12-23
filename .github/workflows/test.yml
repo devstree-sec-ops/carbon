@@ -31,6 +31,8 @@ jobs:
           ./carbon new server acme/prod && cd prod && ../carbon nginx && ../carbon check
           test -L nginx/sites-enabled/api.example.com.conf
           if ../carbon clone; then echo "clone must refuse here"; exit 1; fi
+      - name: Install the released version with get.sh
+        run: CARBON_DIR="$RUNNER_TEMP/bin" bash get.sh && "$RUNNER_TEMP/bin/carbon" upgrade --check
 
   # what the team does on Windows laptops: new server, nginx, check, commit
   windows:
@@ -57,9 +59,10 @@ jobs:
           git add -A; git commit -qm sites; if (git status --porcelain) { git status; exit 1 }
           if (git ls-files --eol | Select-String 'i/crlf') { 'Windows line endings in git'; exit 1 }
           & $c clone; if (-not $LASTEXITCODE) { 'clone must refuse on Windows'; exit 1 } else { exit 0 }
-      - name: get.ps1 parses
+      - name: Install the released version with get.ps1
         shell: powershell
         run: |
-          $e = $null
-          [void][Management.Automation.Language.Parser]::ParseFile("$PWD\get.ps1", [ref]$null, [ref]$e)
-          if ($e) { $e; exit 1 }
+          Get-Content -Raw get.ps1 | Invoke-Expression
+          carbon --version
+          if ($LASTEXITCODE) { exit 1 }
+          carbon upgrade --check

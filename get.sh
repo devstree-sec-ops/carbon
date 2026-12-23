@@ -12,7 +12,12 @@ elif [ "$(id -u)" = 0 ]; then DIR=/usr/local/bin
 else DIR=$HOME/.local/bin; fi
 
 base=https://github.com/tejus-devstree/carbon/releases
-if [ "$VERSION" = latest ]; then from=$base/latest/download; else from=$base/download/$VERSION; fi
+if [ "$VERSION" = latest ]; then
+  # GitHub redirects this page to .../tag/<version>. Its latest/download links can lag behind a new release.
+  page=$(curl -fsSIL -o /dev/null -w '%{url_effective}' "$base/latest") || { echo "could not reach GitHub"; exit 1; }
+  VERSION=${page##*/}
+fi
+from=$base/download/$VERSION
 name=carbon-$OS-$ARCH
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 for f in "$name" SHA256SUMS; do
