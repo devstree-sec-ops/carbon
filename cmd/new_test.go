@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -14,7 +15,7 @@ func TestNewServer(t *testing.T) {
 		t.Setenv(k, v)
 	}
 	var out bytes.Buffer
-	if err := runNewServer("acme/prod-1", &out); err != nil {
+	if err := runNewServer("acme/prod-1", false, &out); err != nil {
 		t.Fatal(err)
 	}
 	if s := git(t, "prod-1", "status", "--porcelain"); s != "" || git(t, "prod-1", "rev-parse", "--abbrev-ref", "HEAD") != "main" {
@@ -50,10 +51,48 @@ func TestNewServer(t *testing.T) {
 	if err := runCheck("prod-1/carbon.toml", false, false, &out); err != nil || !strings.Contains(out.String(), "3 enabled domains, 0 errors, 0 warnings") {
 		t.Errorf("check: %v\n%s", err, out.String())
 	}
-	if err := runNewServer("acme/prod-1", &out); err == nil || !strings.Contains(err.Error(), "already exists") {
+	if err := runNewServer("acme/prod-1", false, &out); err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Errorf("overwrote: %v", err)
 	}
-	if err := runNewServer("../x", &out); err == nil {
+	if err := runNewServer("../x", false, &out); err == nil {
 		t.Error("bad name accepted")
+	}
+}
+
+func TestNewServerCreatesGitHubRepo(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"} {
+		t.Setenv(k, v)
+	}
+	oldCreate, oldReady := ghCreate, ghReady
+	t.Cleanup(func() { ghCreate, ghReady = oldCreate, oldReady })
+
+	// not logged in: stop before creating anything
+	ghReady = func() error { return errors.New("gh is not logged in") }
+	if err := runNewServer("acme/a", true, &bytes.Buffer{}); err == nil || exists("a") {
+		t.Errorf("no login: %v, folder %v", err, exists("a"))
+	}
+
+	ghReady = func() error { return nil }
+	var got string
+	ghCreate = func(dir, repo string) error {
+		got = repo + " " + git(t, dir, "log", "-1", "--format=%s")
+		return nil
+	}
+	var out bytes.Buffer
+	if err := runNewServer("acme/b", true, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got != "acme/b Create server repo with carbon [skip ci]" || !strings.Contains(out.String(), "https://github.com/acme/b (private)") {
+		t.Errorf("got %q\n%s", got, out.String())
+	}
+	if a := strings.Join(ghCreateArgs("acme/b"), " "); !strings.Contains(a, "--private") {
+		t.Errorf("not private: %s", a)
+	}
+
+	// GitHub refuses, e.g. the name is taken: the folder stays and the retry command is shown
+	ghCreate = func(string, string) error { return errors.New("exit status 1") }
+	if err := runNewServer("acme/c", true, &out); err == nil || !strings.Contains(err.Error(), "gh repo create acme/c --private") || !exists("c/carbon.toml") {
+		t.Errorf("got %v", err)
 	}
 }

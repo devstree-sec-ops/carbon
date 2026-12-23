@@ -28,7 +28,7 @@ jobs:
         run: |
           git config --global user.name test; git config --global user.email test@example.com
           go build -o "$RUNNER_TEMP/carbon" . && cd "$RUNNER_TEMP"
-          ./carbon new server acme/prod && cd prod && ../carbon nginx && ../carbon check
+          ./carbon new server acme/prod --no-push && cd prod && ../carbon nginx && ../carbon check
           test -L nginx/sites-enabled/api.example.com.conf
           if ../carbon clone; then echo "clone must refuse here"; exit 1; fi
       - name: Install the released version with get.sh
@@ -52,7 +52,7 @@ jobs:
           go build -o carbon.exe .
           $c = "$PWD\carbon.exe"
           cd $env:RUNNER_TEMP
-          & $c new server acme/prod; if ($LASTEXITCODE) { exit 1 }
+          & $c new server acme/prod --no-push; if ($LASTEXITCODE) { exit 1 }
           cd prod
           & $c nginx; if ($LASTEXITCODE) { exit 1 }
           & $c check; if ($LASTEXITCODE) { exit 1 }

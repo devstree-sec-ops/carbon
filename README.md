@@ -4,7 +4,7 @@ Set up Ubuntu VMs:
 
 | Where | Command | What it does |
 | --- | --- | --- |
-| Your machine | `carbon new server <owner>/<name>` | Creates the repo of a new server: `carbon.toml`, nginx config and CI/CD |
+| Your machine | `carbon new server <owner>/<name>` | Creates and pushes the private repo of a new server: `carbon.toml`, nginx config and CI/CD |
 | Server, with `sudo` | `sudo carbon install all` | Installs git, Node.js, PM2, pnpm, nginx (+ certbot) and PostgreSQL with the latest scripts from this repo |
 | Server, as `ubuntu` | `carbon clone` | Clones every app repo into its path, builds it and starts it |
 | The server's repo | `carbon nginx` | Creates the nginx config of every project with a `domain` |
@@ -64,7 +64,8 @@ One file per server: the server, its AWS account and its repos. It lives in the 
 
 **The server already has a repo:** add a `[[repo]]` block for each new project and push.
 
-**A new server:** create its repo, then fill in `carbon.toml`:
+**A new server:** create its private GitHub repo, then fill in `carbon.toml`. This needs the
+[gh](https://cli.github.com) command, logged in with `gh auth login`:
 
 ```bash
 carbon new server devstree-owner/acme-production

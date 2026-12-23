@@ -12,7 +12,7 @@ import (
 func TestBundle(t *testing.T) {
 	t.Chdir(t.TempDir())
 	var out bytes.Buffer
-	if err := runNewServer("acme/prod", &out); err != nil {
+	if err := runNewServer("acme/prod", false, &out); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir("prod")
