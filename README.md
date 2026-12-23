@@ -123,8 +123,8 @@ carbon clone
 
 | Field | What it does | Example |
 | --- | --- | --- |
-| `build` | Installs and builds, in the project's folder | `npm ci && npm run build` |
-| `start` | Starts or reloads the app. carbon then waits for its `port` to answer | `npm run start:prod` |
+| `build` | Installs and builds, in the project's folder | `pnpm install --frozen-lockfile && pnpm run build` |
+| `start` | Starts or reloads the app. carbon then waits for its `port` to answer | `pnpm run start:prod` |
 
 A `static` site has no `start`: its build (`static_src`) is copied to `static_target` instead, replacing what is there.
 
