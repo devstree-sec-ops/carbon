@@ -23,6 +23,8 @@ Edit the site's file in `nginx/sites-available/` and push. carbon never overwrit
 A site made by hand works too: add its file there, and a link to it in `nginx/sites-enabled/`.
 To turn a site off, delete its link. Never edit `/etc/nginx` on the server: the next deploy refuses until it is undone.
 
+Check your changes before pushing with `carbon check`.
+
 ## Set up the server (once)
 
 1. Fill in `carbon.toml`: the server, the AWS account and your projects. Remove the examples you don't need.
@@ -30,4 +32,5 @@ To turn a site off, delete its link. Never edit `/etc/nginx` on the server: the 
 3. In AWS CloudShell, get `carbon.toml` and run `carbon aws setup --dry-run`, then `carbon aws setup`
    (commands in carbon's README).
 4. On the server: install carbon, run `sudo carbon install all`, clone this repo and run `carbon clone` in it.
+   To put the sites live without GitHub, run `sudo carbon deploy` in it.
 5. Re-run the deploy in GitHub Actions.

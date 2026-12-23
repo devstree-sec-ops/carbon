@@ -22,6 +22,7 @@ var rootCmd = &cobra.Command{
   On the server, as ubuntu:     carbon clone
   On the server, as root:       sudo carbon install all
   On the server, as ubuntu:     carbon start
+  On the server, as root:       sudo carbon deploy
   Start a new server's repo:    carbon new server <owner>/<name>
   In the server's repo:         carbon nginx
   In AWS CloudShell:            carbon aws setup

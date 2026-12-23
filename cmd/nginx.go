@@ -13,6 +13,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/tejus-devstree/carbon/internal/repos"
+	"github.com/tejus-devstree/carbon/internal/server"
+	"github.com/tejus-devstree/carbon/internal/sites"
 	"github.com/tejus-devstree/carbon/templates"
 )
 
@@ -55,7 +57,11 @@ func runNginx(file string, out io.Writer) error {
 		}
 		if len(found) > 0 {
 			fmt.Fprintf(out, "exists   %s\n", found[0])
-			if msg := siteDiffers(found[0], r); msg != "" {
+			blocks, err := sites.ParseFile(found[0])
+			if err != nil {
+				return err
+			}
+			if msg := server.Differs(blocks, r); msg != "" {
 				fmt.Fprintf(out, "         WARNING: %s. Edit the file, or delete it and run this again\n", msg)
 			}
 			continue
@@ -96,31 +102,4 @@ func runNginx(file string, out io.Writer) error {
 	return nil
 }
 
-var (
-	notSlug   = regexp.MustCompile(`[^a-z0-9]+`)
-	localPort = regexp.MustCompile(`(?m)^[^#\n]*proxy_pass\s+https?://(?:127\.0\.0\.1|localhost):([0-9]+)`)
-	siteRoot  = regexp.MustCompile(`(?m)^[^#\n]*\broot\s+([^;\s]+);`)
-)
-
-// siteDiffers says how an existing file disagrees with carbon.toml about the port or folder.
-func siteDiffers(file string, r repos.Repo) string {
-	b, err := os.ReadFile(file)
-	if err != nil {
-		return err.Error()
-	}
-	re, want, what := localPort, fmt.Sprint(r.Port), "port"
-	if r.Type == "static" {
-		re, want, what = siteRoot, r.StaticTarget, "static_target"
-	}
-	var have []string
-	for _, m := range re.FindAllStringSubmatch(string(b), -1) {
-		if m[1] == want {
-			return ""
-		}
-		have = append(have, m[1])
-	}
-	if len(have) == 0 {
-		return "" // built differently by hand: nothing to compare
-	}
-	return fmt.Sprintf("carbon.toml says %s %s, the file uses %s", what, want, strings.Join(have, ", "))
-}
+var notSlug = regexp.MustCompile(`[^a-z0-9]+`)

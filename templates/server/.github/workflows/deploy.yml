@@ -42,11 +42,8 @@ jobs:
             git push || echo "::warning::could not push the new site files (is main protected?). They are deployed now; also run carbon nginx locally and commit them."
           fi
 
-      - name: Repo rules
-        run: python3 ci/lint.py
-
-      - name: nginx -t
-        run: bash ci/validate.sh
+      - name: Check
+        run: carbon check --docker
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -55,7 +52,7 @@ jobs:
 
       - name: Upload and deploy
         run: |
-          git archive --format=zip -o bundle.zip HEAD
+          carbon bundle bundle.zip
           key="$CODEDEPLOY_GROUP/$GITHUB_SHA.zip"
           aws s3 cp bundle.zip "s3://$S3_BUCKET/$key" --only-show-errors
           id=$(aws deploy create-deployment \

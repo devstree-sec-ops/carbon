@@ -28,4 +28,4 @@ say "installed"
 nginx -v 2>&1
 certbot --version
 echo
-echo "Next: deploy the server's nginx repo (its README, 'Adopting the server')."
+echo "Next: put the server's sites live with sudo carbon deploy, in its repo."

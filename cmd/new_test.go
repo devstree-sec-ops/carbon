@@ -24,8 +24,8 @@ func TestNewServer(t *testing.T) {
 	if m, err := exec.Command("git", "-C", "prod-1", "grep", "-nE", "__(SERVER|REPO|CARBON_VERSION)__|devstree-development").Output(); err == nil {
 		t.Errorf("unfilled or foreign text:\n%s", m)
 	}
-	if fi, err := os.Stat("prod-1/deploy/deploy.sh"); err != nil || fi.Mode()&0o100 == 0 {
-		t.Errorf("deploy.sh: %v %v", fi, err)
+	if m := git(t, "prod-1", "ls-files", "*.sh", "*.py", "appspec.yml"); m != "" {
+		t.Errorf("scripts in the server repo: %s", m)
 	}
 	// the example is refused until it is filled in
 	if err := runAWSEnv("prod-1/carbon.toml", &out); err == nil || !strings.Contains(err.Error(), "still the example") {
@@ -46,8 +46,9 @@ func TestNewServer(t *testing.T) {
 	if err := runNginx("prod-1/carbon.toml", &out); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := exec.Command("python3", "prod-1/ci/lint.py").CombinedOutput(); err != nil || !strings.Contains(string(b), "3 enabled names, 0 errors, 0 warnings") {
-		t.Errorf("lint: %v\n%s", err, b)
+	out.Reset()
+	if err := runCheck("prod-1/carbon.toml", false, false, &out); err != nil || !strings.Contains(out.String(), "3 enabled domains, 0 errors, 0 warnings") {
+		t.Errorf("check: %v\n%s", err, out.String())
 	}
 	if err := runNewServer("acme/prod-1", &out); err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Errorf("overwrote: %v", err)

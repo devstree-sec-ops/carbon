@@ -8,6 +8,7 @@ Set up Ubuntu VMs:
 | Server, with `sudo` | `sudo carbon install all` | Installs git, Node.js, PM2, pnpm, nginx (+ certbot) and PostgreSQL with the latest scripts from this repo |
 | Server, as `ubuntu` | `carbon clone` | Clones every app repo into its path, builds it and starts it |
 | The server's repo | `carbon nginx` | Creates the nginx config of every project with a `domain` |
+| Server, with `sudo` | `sudo carbon deploy` | Puts the nginx config live and gets the certificates |
 | AWS CloudShell | `carbon aws setup` | Creates the CodeDeploy bucket, roles, application, one group and one deploy role per repo |
 
 Every command is safe to run again: it skips what exists and never deletes anything.
@@ -145,9 +146,27 @@ carbon nginx
 ```
 
 It creates the HTTPS config of each new domain. Existing files are never changed, so edit them freely.
-Point DNS at the server, then commit and push. The deploy gets the certificate and turns the site on.
+Point DNS at the server, check, then commit and push:
 
-## 4. Set up CodeDeploy (AWS CloudShell)
+```bash
+carbon check
+```
+
+## 4. Put the sites live (server)
+
+In the server's repo, on the server:
+
+```bash
+sudo carbon deploy
+```
+
+It backs up `/etc/nginx`, installs the repo's config, gets a certificate for each new site and turns it on. If nginx
+refuses the config, or a working site stops working, the backup is put back. A site whose DNS isn't ready stays off.
+Never edit `/etc/nginx` by hand: the next deploy refuses until the change is in the repo.
+
+With CodeDeploy set up (below), GitHub Actions runs this on every push to `main`.
+
+## 5. Set up CodeDeploy (AWS CloudShell)
 
 Get `carbon.toml` from the server's repo. Change the first line to yours, and use a token that can read it:
 
@@ -202,5 +221,6 @@ git tag vX.Y.Z
 git push origin vX.Y.Z
 ```
 
-Layout: `cmd/` (one file per command), `internal/repos` (carbon.toml), `internal/awspolicy` (IAM documents),
+Layout: `cmd/` (one file per command), `internal/repos` (carbon.toml), `internal/server` (check and deploy nginx),
+`internal/sites` (reads nginx files), `internal/awspolicy` (IAM documents),
 `internal/awscli` (runs `aws`, dry-run), `internal/envfile`, `scripts/` (install scripts).

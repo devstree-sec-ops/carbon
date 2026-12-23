@@ -31,10 +31,10 @@ func TestNginx(t *testing.T) {
 	os.MkdirAll(filepath.Join(dir, "nginx/sites-available/old-web"), 0o755)
 	os.WriteFile(filepath.Join(dir, "nginx/nginx.conf"), nil, 0o644)
 	hand := filepath.Join(dir, "nginx/sites-available/old-web/app.example.com.conf")
-	os.WriteFile(hand, []byte("# proxy_pass http://127.0.0.1:3000;\nproxy_pass http://127.0.0.1:3999;\n"), 0o644)
+	os.WriteFile(hand, []byte("server {\n# proxy_pass http://127.0.0.1:3000;\nlocation / { proxy_pass http://127.0.0.1:3999; }\n}\n"), 0o644)
 
 	out := run()
-	if strings.Count(out, "created") != 2 || !strings.Contains(out, "says port 3000, the file uses 3999") {
+	if strings.Count(out, "created") != 2 || !strings.Contains(out, "says port 3000, the site file uses 3999") {
 		t.Errorf("first run:\n%s", out)
 	}
 	api, err := os.ReadFile(filepath.Join(dir, "nginx/sites-enabled/api.example.com.conf")) // through the link

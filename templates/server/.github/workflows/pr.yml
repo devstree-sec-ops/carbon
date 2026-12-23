@@ -16,23 +16,15 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
-      - name: Create missing nginx configs (the deploy commits them)
+      - name: Install carbon
         run: |
           curl -fsSL "https://raw.githubusercontent.com/tejus-devstree/carbon/$CARBON_VERSION/get.sh" | bash
-          "$HOME/.local/bin/carbon" nginx
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Repo rules
-        run: python3 ci/lint.py
+      # the deploy creates and commits these too
+      - name: Create missing nginx configs
+        run: carbon nginx
 
-      - name: Tests of the checks and the deploy script
-        if: hashFiles('tests/*.sh') != ''
-        run: bash tests/lint-cases.sh && bash tests/deploy-sandbox.sh
-
-      - name: nginx -t
-        run: bash ci/validate.sh
-
-      - name: DNS of new domains
-        run: bash ci/dns-check.sh "origin/${{ github.base_ref }}"
+      - name: Check
+        run: carbon check --docker --dns
