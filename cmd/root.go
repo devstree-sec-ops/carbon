@@ -4,6 +4,7 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"runtime"
 
 	"github.com/spf13/cobra"
 )
@@ -41,8 +42,17 @@ func fileArg(args []string) string {
 	return "carbon.toml"
 }
 
+// These work on the server itself (packages, clones, PM2, /etc/nginx).
+var serverCommands = map[string]bool{"install": true, "clone": true, "start": true, "deploy": true}
+
 // Execute runs the command line and exits non-zero on error.
 func Execute() {
+	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
+		if runtime.GOOS == "windows" && cmd.Parent() == rootCmd && serverCommands[cmd.Name()] {
+			return fmt.Errorf("carbon %s runs on the Ubuntu server, not on Windows: log in to the server and run it there", cmd.Name())
+		}
+		return nil
+	}
 	if err := rootCmd.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)
 		os.Exit(1)

@@ -264,7 +264,7 @@ func runBundle(file, zipFile string) (err error) {
 		// links travel as text files with their target; carbon deploy makes them links again
 		body, err := os.ReadFile(p)
 		if t, e := os.Readlink(p); e == nil {
-			body, err = []byte(t), nil
+			body, err = []byte(filepath.ToSlash(t)), nil
 		}
 		if err != nil {
 			return err

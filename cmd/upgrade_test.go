@@ -8,14 +8,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
 
 // fakeRelease serves release v0.2.0 whose binary is a small script.
 func fakeRelease(t *testing.T, bin, sum string) (self string) {
-	name := "carbon-linux-" + runtime.GOARCH
+	name := assetName()
 	if sum == "" {
 		sum = fmt.Sprintf("%x", sha256.Sum256([]byte(bin)))
 	}

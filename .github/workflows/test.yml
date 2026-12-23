@@ -13,3 +13,35 @@ jobs:
           go-version-file: go.mod
       - run: test -z "$(gofmt -l .)" && go vet ./... && go test ./...
       - run: bash -n scripts/*.sh get.sh
+
+  # what the team does on Windows laptops: new server, nginx, check, commit
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./internal/repos ./internal/sites ./internal/awspolicy
+      - run: go test ./cmd -run 'TestNewServer|TestNginx|TestBundle|TestTemplate'
+      - name: Use it from PowerShell
+        shell: pwsh
+        run: |
+          git config --global user.name test; git config --global user.email test@example.com
+          go build -o carbon.exe .
+          $c = "$PWD\carbon.exe"
+          cd $env:RUNNER_TEMP
+          & $c new server acme/prod; if ($LASTEXITCODE) { exit 1 }
+          cd prod
+          & $c nginx; if ($LASTEXITCODE) { exit 1 }
+          & $c check; if ($LASTEXITCODE) { exit 1 }
+          git add -A; git commit -qm sites; if (git status --porcelain) { git status; exit 1 }
+          if (git ls-files --eol | Select-String 'i/crlf') { 'Windows line endings in git'; exit 1 }
+          & $c clone; if (-not $LASTEXITCODE) { 'clone must refuse on Windows'; exit 1 } else { exit 0 }
+      - name: get.ps1 parses
+        shell: powershell
+        run: |
+          $e = $null
+          [void][Management.Automation.Language.Parser]::ParseFile("$PWD\get.ps1", [ref]$null, [ref]$e)
+          if ($e) { $e; exit 1 }

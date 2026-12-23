@@ -94,7 +94,12 @@ func runUpgrade(out io.Writer, self, current, to string, check bool) error {
 
 	// a temp file next to the binary: shows early whether we may write there, and
 	// makes the final rename atomic
-	tmp, err := os.CreateTemp(filepath.Dir(self), ".carbon-upgrade-*")
+	pattern := ".carbon-upgrade-*"
+	if runtime.GOOS == "windows" {
+		pattern += ".exe" // it is test-run below
+		os.Remove(self + ".old")
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(self), pattern)
 	if errors.Is(err, os.ErrPermission) {
 		return fmt.Errorf("can't write to %s. Run: sudo %s upgrade", filepath.Dir(self), self)
 	} else if err != nil {
@@ -103,7 +108,7 @@ func runUpgrade(out io.Writer, self, current, to string, check bool) error {
 	defer os.Remove(tmp.Name())
 	defer tmp.Close()
 
-	name := "carbon-linux-" + runtime.GOARCH
+	name := assetName()
 	bin, err := rel.download(name)
 	if err != nil {
 		return err
@@ -128,11 +133,28 @@ func runUpgrade(out io.Writer, self, current, to string, check bool) error {
 	if err != nil || !strings.Contains(string(got), rel.Tag+" ") {
 		return fmt.Errorf("the new binary does not run properly (%v, %.80q): not installed", err, got)
 	}
+	if runtime.GOOS == "windows" {
+		// Windows can't replace a running program, but it can rename it
+		if err := os.Rename(self, self+".old"); err != nil {
+			return err
+		}
+	}
 	if err := os.Rename(tmp.Name(), self); err != nil {
+		if runtime.GOOS == "windows" {
+			err = errors.Join(err, os.Rename(self+".old", self))
+		}
 		return err
 	}
 	fmt.Fprintf(out, "upgraded %s: %s -> %s\n", self, current, rel.Tag)
 	return nil
+}
+
+func assetName() string {
+	n := "carbon-" + runtime.GOOS + "-" + runtime.GOARCH
+	if runtime.GOOS == "windows" {
+		n += ".exe"
+	}
+	return n
 }
 
 func (r release) download(name string) ([]byte, error) {

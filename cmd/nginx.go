@@ -87,7 +87,7 @@ func runNginx(file string, out io.Writer) error {
 		if err := os.WriteFile(conf, b.Bytes(), 0o644); err != nil {
 			return err
 		}
-		if err := os.Symlink("../sites-available/"+folder+"/"+r.Domain+".conf", link); err != nil {
+		if err := sites.WriteLink("../sites-available/"+folder+"/"+r.Domain+".conf", link); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, "created  %s\n", conf)

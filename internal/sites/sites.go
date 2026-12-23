@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 )
@@ -125,7 +126,7 @@ type Entry struct {
 // bundle, keep a link as a small text file that holds the target.
 func LinkTarget(entry string) string {
 	if t, err := os.Readlink(entry); err == nil {
-		return t
+		return filepath.ToSlash(t)
 	}
 	fi, err := os.Stat(entry)
 	if err != nil || !fi.Mode().IsRegular() || fi.Size() >= 512 {
@@ -137,6 +138,15 @@ func LinkTarget(entry string) string {
 		return t
 	}
 	return ""
+}
+
+// WriteLink creates a sites-enabled entry. Windows allows links only with extra rights, so
+// there it is the text file git would make of it; carbon deploy turns it into a real link.
+func WriteLink(target, entry string) error {
+	if runtime.GOOS == "windows" {
+		return os.WriteFile(entry, []byte(target), 0o644)
+	}
+	return os.Symlink(target, entry)
 }
 
 // Enabled lists sites-enabled of an nginx folder, sorted.

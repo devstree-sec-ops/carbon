@@ -466,3 +466,16 @@ func TestChallenge(t *testing.T) {
 		t.Errorf("get: %d %v", code, err)
 	}
 }
+
+// A site added on Windows has a text file instead of a link.
+func TestDeploySiteAddedOnWindows(t *testing.T) {
+	s, root := newServer(t), newRepo(t, "a.example.com")
+	p := filepath.Join(root, "nginx/sites-enabled/a.example.com.conf")
+	os.Remove(p)
+	write(t, p, "../sites-available/app/a.example.com.conf")
+	s.must(root)
+	if got, err := os.Readlink(s.ng("sites-enabled/a.example.com.conf")); err != nil || got != "../sites-available/app/a.example.com.conf" {
+		t.Errorf("not a real link on the server: %q %v", got, err)
+	}
+	s.must(root)
+}

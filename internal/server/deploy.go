@@ -422,7 +422,7 @@ func (d *Deployer) lock(wait time.Duration) (func(), error) {
 		return nil, err
 	}
 	for end := time.Now().Add(wait); ; time.Sleep(time.Second) {
-		if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
+		if err = tryLock(f); err == nil {
 			return func() { f.Close() }, nil
 		}
 		if time.Now().After(end) {

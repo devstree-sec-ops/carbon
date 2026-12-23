@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tejus-devstree/carbon/internal/sites"
 )
 
 func TestNginx(t *testing.T) {
@@ -37,7 +39,11 @@ func TestNginx(t *testing.T) {
 	if strings.Count(out, "created") != 2 || !strings.Contains(out, "says port 3000, the site file uses 3999") {
 		t.Errorf("first run:\n%s", out)
 	}
-	api, err := os.ReadFile(filepath.Join(dir, "nginx/sites-enabled/api.example.com.conf")) // through the link
+	target := sites.LinkTarget(filepath.Join(dir, "nginx/sites-enabled/api.example.com.conf"))
+	if target != "../sites-available/api-server/api.example.com.conf" {
+		t.Errorf("link: %q", target)
+	}
+	api, err := os.ReadFile(filepath.Join(dir, "nginx/sites-enabled", target))
 	if err != nil || !strings.Contains(string(api), "proxy_pass http://127.0.0.1:4000;") || strings.Contains(string(api), "root ") {
 		t.Errorf("api: %v\n%s", err, api)
 	}

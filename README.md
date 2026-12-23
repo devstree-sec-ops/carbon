@@ -9,7 +9,6 @@ Set up Ubuntu VMs:
 | Server, as `ubuntu` | `carbon clone` | Clones every app repo into its path, builds it and starts it |
 | The server's repo | `carbon nginx` | Creates the nginx config of every project with a `domain` |
 | Server, with `sudo` | `sudo carbon deploy` | Puts the nginx config live and gets the certificates |
-| AWS CloudShell | `carbon aws setup` | Creates the CodeDeploy bucket, roles, application, one group and one deploy role per repo |
 
 Every command is safe to run again: it skips what exists and never deletes anything.
 
@@ -29,6 +28,15 @@ curl -fsSL https://raw.githubusercontent.com/tejus-devstree/carbon/HEAD/get.sh |
 carbon --version
 ```
 
+**On a Windows laptop**, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/tejus-devstree/carbon/HEAD/get.ps1 | iex
+```
+
+On Windows, use carbon for the server's repo: `carbon new server`, `carbon nginx` and `carbon check`.
+`install`, `clone`, `start` and `deploy` run on the Ubuntu server.
+
 ### Upgrade
 
 **On the server:**
@@ -37,7 +45,7 @@ carbon --version
 sudo carbon upgrade
 ```
 
-**In AWS CloudShell:**
+**In AWS CloudShell or on Windows:**
 
 ```bash
 carbon upgrade
@@ -98,15 +106,7 @@ Git, Node.js (previous LTS, through nvm), PM2, pnpm, nginx (with certbot) and Po
 sudo carbon install all
 ```
 
-To install only some of them, name them: `git`, `node`, `nginx`, `postgres`. Useful options:
-
-| Option | What it does |
-| --- | --- |
-| `--dry-run` | Prints the scripts, runs nothing |
-| `--node-version lts` | The latest LTS instead of the previous one, or a version like `24` |
-| `--pg-version 17` | Another PostgreSQL major version |
-| `--ref <branch, tag or commit>` | Takes the scripts from there instead of the default branch |
-| `--source embedded` | Uses the scripts built into this binary (offline) |
+To install only some of them, name them: `git`, `node`, `nginx`, `postgres`.
 
 ## 2. Clone the repos (server)
 
@@ -165,62 +165,3 @@ refuses the config, or a working site stops working, the backup is put back. A s
 Never edit `/etc/nginx` by hand: the next deploy refuses until the change is in the repo.
 
 With CodeDeploy set up (below), GitHub Actions runs this on every push to `main`.
-
-## 5. Set up CodeDeploy (AWS CloudShell)
-
-Get `carbon.toml` from the server's repo. Change the first line to yours, and use a token that can read it:
-
-```bash
-REPO=devstree-owner/dev-server
-read -rsp 'GitHub token: ' T; echo
-curl -fsSL -H "Authorization: Bearer $T" -H "Accept: application/vnd.github.raw+json" \
-  "https://api.github.com/repos/$REPO/contents/carbon.toml?ref=main" -o carbon.toml
-unset T
-```
-
-The dry run reads AWS and prints every change, but changes nothing:
-
-```bash
-carbon aws setup --dry-run
-```
-
-If that looks right, apply it:
-
-```bash
-carbon aws setup
-```
-
-It creates what's missing:
-
-- S3 bucket for bundles: private, bundles expire after `retention_days`
-- CodeDeploy service role; bucket read and SSM access on the server's existing role; the server tag
-- CodeDeploy application and one deployment group per repo (except `deploy = false`)
-- **One deploy role per GitHub repo** (`gh-deploy-<app>-<repo>`). It accepts only pushes to that repo's
-  branch from `carbon.toml`, and can only deploy to that repo's group. The old shared role trusted every repo
-  of 5 accounts and could deploy anywhere; carbon leaves it alone, so delete it once every workflow
-  uses its own role.
-- The CodeDeploy agent, through SSM, if it isn't running. It is only restarted when it was just
-  installed or its config changed, so a re-run doesn't break a deployment in progress.
-
-At the end it prints each repo's `AWS_ROLE_ARN` for its workflow.
-GitLab repos get a deployment group but no deploy role yet.
-
-## Development
-
-Tests include clone against local git repos and aws setup against a fake `aws`:
-
-```bash
-go test ./...
-go build -o bin/carbon .
-```
-
-To release, push a tag. The release workflow builds and publishes the binaries:
-
-```bash
-git tag vX.Y.Z
-git push origin vX.Y.Z
-```
-
-Layout: `cmd/` (one file per command), `internal/repos` (carbon.toml), `internal/server` (check and deploy nginx),
-`internal/sites` (reads nginx files), `internal/awspolicy` (IAM documents),
-`internal/awscli` (runs `aws`, dry-run), `internal/envfile`, `scripts/` (install scripts).
