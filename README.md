@@ -28,18 +28,25 @@ curl -fsSL https://raw.githubusercontent.com/tejus-devstree/carbon/HEAD/get.sh |
 carbon --version
 ```
 
+**On a Mac or Linux laptop:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tejus-devstree/carbon/HEAD/get.sh | sudo bash
+carbon --version
+```
+
 **On a Windows laptop**, in PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/tejus-devstree/carbon/HEAD/get.ps1 | iex
 ```
 
-On Windows, use carbon for the server's repo: `carbon new server`, `carbon nginx` and `carbon check`.
+On a laptop, use carbon for the server's repo: `carbon new server`, `carbon nginx` and `carbon check`.
 `install`, `clone`, `start` and `deploy` run on the Ubuntu server.
 
 ### Upgrade
 
-**On the server:**
+**On the server, a Mac or Linux:**
 
 ```bash
 sudo carbon upgrade

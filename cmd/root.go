@@ -48,8 +48,8 @@ var serverCommands = map[string]bool{"install": true, "clone": true, "start": tr
 // Execute runs the command line and exits non-zero on error.
 func Execute() {
 	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
-		if runtime.GOOS == "windows" && cmd.Parent() == rootCmd && serverCommands[cmd.Name()] {
-			return fmt.Errorf("carbon %s runs on the Ubuntu server, not on Windows: log in to the server and run it there", cmd.Name())
+		if runtime.GOOS != "linux" && cmd.Parent() == rootCmd && serverCommands[cmd.Name()] {
+			return fmt.Errorf("carbon %s runs on the Ubuntu server, not on this computer: log in to the server and run it there", cmd.Name())
 		}
 		return nil
 	}
