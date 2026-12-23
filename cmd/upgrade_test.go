@@ -18,22 +18,23 @@ func fakeRelease(t *testing.T, bin, sum string) (self string) {
 	if sum == "" {
 		sum = fmt.Sprintf("%x", sha256.Sum256([]byte(bin)))
 	}
-	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		base := "/" + scriptsRepo + "/releases/"
 		switch r.URL.Path {
-		case "/bin":
+		case base + "latest":
+			http.Redirect(w, r, base+"tag/v0.2.0", http.StatusFound)
+		case base + "tag/v0.2.0":
+		case base + "download/v0.2.0/" + name:
 			fmt.Fprint(w, bin)
-		case "/sums":
+		case base + "download/v0.2.0/SHA256SUMS":
 			fmt.Fprintf(w, "%s  %s\n", sum, name)
-		case "/repos/" + scriptsRepo + "/releases/latest", "/repos/" + scriptsRepo + "/releases/tags/v0.2.0":
-			fmt.Fprintf(w, `{"tag_name":"v0.2.0","assets":[{"name":%q,"url":"%s/bin"},{"name":"SHA256SUMS","url":"%s/sums"}]}`, name, srv.URL, srv.URL)
 		default:
 			http.NotFound(w, r)
 		}
 	}))
-	old := githubAPI
-	githubAPI = srv.URL
-	t.Cleanup(func() { srv.Close(); githubAPI = old })
+	old := githubWeb
+	githubWeb = srv.URL
+	t.Cleanup(func() { srv.Close(); githubWeb = old })
 	self = filepath.Join(t.TempDir(), "carbon")
 	os.WriteFile(self, []byte("old"), 0o755)
 	return self
@@ -54,7 +55,7 @@ func TestUpgrade(t *testing.T) {
 		{name: "dev", bin: goodBin, current: "dev", says: "nothing to do"},
 		{name: "downgrade", bin: goodBin, current: "v0.10.0", to: "v0.2.0", replaced: true, says: "-> v0.2.0"},
 		{name: "missing version", bin: goodBin, current: "v0.1.0", to: "v9.9.9", says: "404"},
-		{name: "bad --to", bin: goodBin, current: "v0.1.0", to: "../x", says: "must look like"},
+		{name: "bad --to", bin: goodBin, current: "v0.1.0", to: "../x", says: "not a version like"},
 		{name: "bad checksum", bin: goodBin, sum: strings.Repeat("0", 64), current: "v0.1.0", says: "checksum"},
 		{name: "broken binary", bin: "#!/bin/sh\nexit 1\n", current: "v0.1.0", says: "does not run"},
 	} {

@@ -11,9 +11,7 @@ import (
 
 func TestNewServer(t *testing.T) {
 	t.Chdir(t.TempDir())
-	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"} {
-		t.Setenv(k, v)
-	}
+	gitIdentity(t)
 	var out bytes.Buffer
 	if err := runNewServer("acme/prod-1", false, &out); err != nil {
 		t.Fatal(err)
@@ -61,9 +59,7 @@ func TestNewServer(t *testing.T) {
 
 func TestNewServerCreatesGitHubRepo(t *testing.T) {
 	t.Chdir(t.TempDir())
-	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"} {
-		t.Setenv(k, v)
-	}
+	gitIdentity(t)
 	oldCreate, oldReady := ghCreate, ghReady
 	t.Cleanup(func() { ghCreate, ghReady = oldCreate, oldReady })
 
@@ -93,6 +89,29 @@ func TestNewServerCreatesGitHubRepo(t *testing.T) {
 	// GitHub refuses, e.g. the name is taken: the folder stays and the retry command is shown
 	ghCreate = func(string, string) error { return errors.New("exit status 1") }
 	if err := runNewServer("acme/c", true, &out); err == nil || !strings.Contains(err.Error(), "gh repo create acme/c --private") || !exists("c/carbon.toml") {
+		t.Errorf("got %v", err)
+	}
+}
+
+// gitIdentity lets git commit on machines without a configured name and email, like CI.
+func gitIdentity(t *testing.T) {
+	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"} {
+		t.Setenv(k, v)
+	}
+}
+
+func TestNewServerWithoutGitIdentity(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "user.useConfigOnly") // don't guess from the computer's name
+	t.Setenv("GIT_CONFIG_VALUE_0", "true")
+	for _, k := range []string{"GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k)
+	}
+	if err := runNewServer("acme/a", false, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "git config --global user.name") || exists("a") {
 		t.Errorf("got %v", err)
 	}
 }

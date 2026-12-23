@@ -70,6 +70,14 @@ func runNewServer(repo string, push bool, out io.Writer) error {
 		return errors.New("give the GitHub repo as <owner>/<name>, like devstree-owner/acme-production")
 	}
 	name := m[1]
+	// git needs a name and email to commit; a new laptop often has none
+	if _, err := exec.LookPath("git"); err != nil {
+		return errors.New("git is not installed (https://git-scm.com). Nothing was created")
+	}
+	if err := exec.Command("git", "var", "GIT_COMMITTER_IDENT").Run(); err != nil {
+		return errors.New("git doesn't know who you are. Nothing was created. Run these, then try again:\n" +
+			"  git config --global user.name \"Your Name\"\n  git config --global user.email you@example.com")
+	}
 	if push {
 		if err := ghReady(); err != nil {
 			return fmt.Errorf("%w. Nothing was created. To create only the local folder, add --no-push", err)

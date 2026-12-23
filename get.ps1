@@ -7,7 +7,11 @@ $ProgressPreference = 'SilentlyContinue'
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
 $name = "carbon-windows-$arch.exe"
 # not .../latest/download: those links can lag behind a new release
-$version = (Invoke-RestMethod -UseBasicParsing 'https://api.github.com/repos/tejus-devstree/carbon/releases/latest').tag_name
+# (GitHub redirects this page to .../tag/<version>; its API has a low hourly limit)
+$res = [Net.WebRequest]::Create('https://github.com/tejus-devstree/carbon/releases/latest').GetResponse()
+$version = $res.ResponseUri.Segments[-1]
+$res.Close()
+if ($version -notmatch '^v\d+\.\d+\.\d+$') { throw "could not find the latest release (got '$version')" }
 $from = "https://github.com/tejus-devstree/carbon/releases/download/$version"
 $dir = Join-Path $env:LOCALAPPDATA 'Programs\carbon'
 $exe = Join-Path $dir 'carbon.exe'

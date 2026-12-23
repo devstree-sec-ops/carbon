@@ -11,6 +11,7 @@ import (
 
 func TestBundle(t *testing.T) {
 	t.Chdir(t.TempDir())
+	gitIdentity(t)
 	var out bytes.Buffer
 	if err := runNewServer("acme/prod", false, &out); err != nil {
 		t.Fatal(err)
