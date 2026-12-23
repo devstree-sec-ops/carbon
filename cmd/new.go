@@ -95,10 +95,15 @@ func runNewServer(repo string, out io.Writer) error {
 	}
 	fmt.Fprintf(out, `
 Next:
-  1. Fill in %[1]s/carbon.toml and commit it.
-  2. Create a private GitHub repo %[2]s and push to it. With the gh command, in %[1]s/:
+  1. Fill in %[1]s/carbon.toml, then in %[1]s/: carbon nginx, carbon check, and commit.
+  2. Create a private GitHub repo and push to it. With the gh command, in %[1]s/:
        gh repo create %[2]s --private --source . --push
-  3. Follow "Set up the server" in %[1]s/README.md.
+  3. On the server, after installing carbon:
+       sudo carbon install all
+       git clone https://github.com/%[2]s.git ~/server && cd ~/server
+       carbon clone
+       sudo carbon deploy
+  4. For automatic deploys on every push: carbon aws setup, in AWS CloudShell.
 `, name, repo)
 	return nil
 }
