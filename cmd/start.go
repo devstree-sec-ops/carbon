@@ -54,10 +54,11 @@ var portWait = 30 * time.Second // shorter in tests
 // startAll builds and starts every repo that has commands for it, and reports at the end.
 // fresh: the repos were just cloned, so nothing of theirs can be running yet.
 func startAll(list []repos.Repo, fresh bool) error {
-	var report []string
+	var report, silent []string
 	failed := 0
 	for _, r := range list {
 		if r.Build == "" && r.Start == "" {
+			silent = append(silent, r.Name)
 			continue
 		}
 		fmt.Printf("\n==> %s\n", r.Name)
@@ -69,6 +70,9 @@ func startAll(list []repos.Repo, fresh bool) error {
 			done = "OK     " + r.Name + ": " + done
 		}
 		report = append(report, done)
+	}
+	if len(silent) > 0 {
+		fmt.Printf("\nNot built or started, because carbon.toml has no build or start for: %s\n", strings.Join(silent, ", "))
 	}
 	if len(report) == 0 {
 		return nil
