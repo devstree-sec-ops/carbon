@@ -24,6 +24,7 @@ type cloneOpts struct {
 	envFile   string
 	only      []string
 	allowRoot bool
+	noStart   bool
 }
 
 func init() {
@@ -33,6 +34,8 @@ func init() {
 		Short: "Clone every repo into its path, on its branch (run on the server)",
 		Long: `Clones every repo in carbon.toml into its path, on its branch.
 Folders that already exist are skipped, so it is safe to run again after adding repos.
+Each newly cloned repo with build or start in carbon.toml is then built and started, as
+carbon start does.
 
 Authentication is your own token by default (auth = "token"):
   carbon asks once for a GitHub token, and once for a GitLab token if a GitLab repo
@@ -52,6 +55,7 @@ auth = "ssh" in the file (or --auth ssh) uses the user's SSH keys instead.`,
 	c.Flags().StringVar(&o.envFile, "env", "", "file with GH_TOKEN=... and/or GL_TOKEN=... (keep it chmod 600)")
 	c.Flags().StringSliceVar(&o.only, "only", nil, "only these repo names (repeat or comma separate)")
 	c.Flags().BoolVar(&o.allowRoot, "allow-root", false, "allow root when [server] user is not set")
+	c.Flags().BoolVar(&o.noStart, "no-start", false, "only clone: don't run the build and start commands")
 	rootCmd.AddCommand(c)
 }
 
@@ -108,6 +112,7 @@ func runClone(o *cloneOpts, file string) error {
 		return g.checkAll(todo)
 	}
 	failed := 0
+	var fresh []repos.Repo
 	for _, r := range todo {
 		url := r.CloneURL()
 		if err := os.MkdirAll(filepath.Dir(r.Path), 0o755); err != nil {
@@ -122,11 +127,16 @@ func runClone(o *cloneOpts, file string) error {
 		}
 		head, _ := exec.Command("git", "-C", r.Path, "rev-parse", "--short=12", "HEAD").Output()
 		fmt.Printf("DONE       %-55s %s @ %s\n", r.Path, r.Branch, strings.TrimSpace(string(head)))
+		fresh = append(fresh, r)
+	}
+	var startErr error
+	if !o.noStart {
+		startErr = startAll(fresh, true)
 	}
 	if failed > 0 {
-		return fmt.Errorf("%d of %d repos failed", failed, len(todo))
+		return errors.Join(fmt.Errorf("%d of %d repos failed to clone", failed, len(todo)), startErr)
 	}
-	return nil
+	return startErr
 }
 
 // checkAll tests access and branch of every repo, a few at a time, and prints in file order.

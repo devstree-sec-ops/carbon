@@ -57,6 +57,8 @@ type entry struct {
 	Type         string   `toml:"type"`
 	Port         int      `toml:"port"`
 	Domain       string   `toml:"domain"`
+	Build        string   `toml:"build"`
+	Start        string   `toml:"start"`
 	NodeVersion  string   `toml:"node_version"`
 	Auth         string   `toml:"auth"`
 	Deploy       *bool    `toml:"deploy"`
@@ -84,6 +86,8 @@ type Repo struct {
 	Type         string
 	Port         int
 	Domain       string // carbon nginx creates a site for it
+	Build        string // shell command that installs and builds, run in Path
+	Start        string // shell command that starts or reloads the app, run in Path
 	NodeVersion  string
 	Auth         string // token or ssh
 	Deploy       bool   // false: clone only, no CodeDeploy group or role
@@ -138,6 +142,8 @@ func (r Repo) CloneURL() string {
 	}
 	return r.HTTPSURL()
 }
+
+const webRoot = "/var/www/html/"
 
 var (
 	ownerName  = regexp.MustCompile(`^([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(\.git)?$`)
@@ -216,6 +222,7 @@ func build(f file) (*Config, error) {
 		bad("[defaults] type must be one of %s", strings.Join(Types, ", "))
 	}
 
+	seenTarget := map[string]string{}
 	c := &Config{Server: f.Server, AWS: f.AWS}
 	if c.Server.CodeDeployApp == "" {
 		c.Server.CodeDeployApp = c.Server.Name
@@ -240,7 +247,7 @@ func build(f file) (*Config, error) {
 			return d
 		}
 		r := Repo{Index: i + 1, Repo: strings.TrimSpace(e.Repo), Branch: pick(e.Branch, def.Branch),
-			Path: e.Path, Type: pick(e.Type, def.Type), Port: e.Port, Domain: e.Domain,
+			Path: e.Path, Type: pick(e.Type, def.Type), Port: e.Port, Domain: e.Domain, Build: e.Build, Start: e.Start,
 			NodeVersion: pick(e.NodeVersion, def.NodeVersion), Auth: pick(pick(e.Auth, def.Auth), "token"),
 			Deploy: e.Deploy == nil || *e.Deploy, Owner: e.Owner, PM2Apps: e.PM2Apps,
 			StaticSrc: e.StaticSrc, StaticTarget: e.StaticTarget}
@@ -279,6 +286,24 @@ func build(f file) (*Config, error) {
 		}
 		if (r.StaticSrc == "") != (r.StaticTarget == "") {
 			bad("%s: set both static_src and static_target, or neither", where)
+		}
+		if r.StaticTarget != "" {
+			// carbon start replaces everything in this folder, so it must belong to one site only
+			if !strings.HasPrefix(r.StaticTarget, webRoot) || path.Clean(r.StaticTarget) != r.StaticTarget || !safePath.MatchString(r.StaticTarget) {
+				bad("%s: static_target %q must be a folder inside %s, without spaces or a / at the end", where, r.StaticTarget, webRoot)
+			}
+			for t, prev := range seenTarget {
+				if strings.HasPrefix(t+"/", r.StaticTarget+"/") || strings.HasPrefix(r.StaticTarget+"/", t+"/") {
+					bad("%s: static_target %s overlaps with %s", where, r.StaticTarget, prev)
+				}
+			}
+			seenTarget[r.StaticTarget] = where
+			if path.IsAbs(r.StaticSrc) || path.Clean(r.StaticSrc) != r.StaticSrc || strings.HasPrefix(r.StaticSrc, "..") || r.StaticSrc == "." {
+				bad("%s: static_src %q must be a folder inside the repo, like dist", where, r.StaticSrc)
+			}
+		}
+		if r.Type == "static" && r.Start != "" {
+			bad("%s: a static site has no start command: nginx serves it", where)
 		}
 		if r.Domain != "" {
 			if !domainName.MatchString(r.Domain) {

@@ -6,7 +6,7 @@ Set up Ubuntu VMs:
 | --- | --- | --- |
 | Your machine | `carbon new server <owner>/<name>` | Creates the repo of a new server: `carbon.toml`, nginx config and CI/CD |
 | Server, with `sudo` | `sudo carbon install all` | Installs git, Node.js, PM2, pnpm, nginx (+ certbot) and PostgreSQL with the latest scripts from this repo |
-| Server, as `ubuntu` | `carbon clone` | Clones every app repo into its path, on its branch |
+| Server, as `ubuntu` | `carbon clone` | Clones every app repo into its path, builds it and starts it |
 | The server's repo | `carbon nginx` | Creates the nginx config of every project with a `domain` |
 | AWS CloudShell | `carbon aws setup` | Creates the CodeDeploy bucket, roles, application, one group and one deploy role per repo |
 
@@ -115,11 +115,26 @@ Run these in the folder that holds `carbon.toml`. Test access and branches first
 carbon clone --check
 ```
 
-Then clone:
+Then clone. Each new clone is also built and started, if `carbon.toml` says how:
 
 ```bash
 carbon clone
 ```
+
+| Field | What it does | Example |
+| --- | --- | --- |
+| `build` | Installs and builds, in the project's folder | `npm ci && npm run build` |
+| `start` | Starts or reloads the app. carbon then waits for its `port` to answer | `npm run start:prod` |
+
+A `static` site has no `start`: its build (`static_src`) is copied to `static_target` instead, replacing what is there.
+
+After a `git pull`, or after fixing a project that failed, build and start again:
+
+```bash
+carbon start --only api-server
+```
+
+Leave out `--only` for all projects. A project with an `.env.example` but no `.env` is not started until you create it.
 
 ## 3. Create the nginx config (server's repo)
 

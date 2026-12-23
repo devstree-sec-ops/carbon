@@ -15,7 +15,7 @@ If DNS isn't ready, that site stays off and the run fails with the reason; the o
 Until the project's own deploys are set up, two steps are done by hand:
 
 - AWS CloudShell, with the new `carbon.toml`: `carbon aws setup`
-- On the server, in this repo: `git pull && carbon clone`
+- On the server, in this repo: `git pull && carbon clone`, which also builds and starts it
 
 ## Change nginx by hand
 

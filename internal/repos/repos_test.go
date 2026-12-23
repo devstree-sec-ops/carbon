@@ -175,3 +175,28 @@ domain = "x.com; evil"
 		}
 	}
 }
+
+func TestStaticTargetRules(t *testing.T) {
+	site := func(name, src, target, extra string) string {
+		return "[[repo]]\nrepo = \"a/" + name + "\"\nbranch = \"m\"\npath = \"/x/" + name + "\"\ntype = \"static\"\nstatic_src = \"" + src + "\"\nstatic_target = \"" + target + "\"\n" + extra
+	}
+	for _, target := range []string{"/", "/etc/nginx", "/var/www/html", "/var/www/html/", "/var/www/html/../x", "/var/www/html/a b", "/var/www/html/a/"} {
+		if _, err := Parse("t", []byte(site("one", "dist", target, ""))); err == nil {
+			t.Errorf("accepted static_target %q", target)
+		}
+	}
+	for _, src := range []string{"/etc", "../other", "."} {
+		if _, err := Parse("t", []byte(site("one", src, "/var/www/html/one", ""))); err == nil {
+			t.Errorf("accepted static_src %q", src)
+		}
+	}
+	if _, err := Parse("t", []byte(site("one", "dist", "/var/www/html/one", "")+site("two", "dist", "/var/www/html/one/dist", ""))); err == nil || !strings.Contains(err.Error(), "overlaps") {
+		t.Errorf("overlapping folders: %v", err)
+	}
+	if _, err := Parse("t", []byte(site("one", "dist", "/var/www/html/one", "start = \"x\"\n"))); err == nil {
+		t.Error("static site with a start command accepted")
+	}
+	if _, err := Parse("t", []byte(site("one", "dist", "/var/www/html/one/dist", "build = \"x\"\n")+site("onetwo", "dist", "/var/www/html/onetwo", ""))); err != nil {
+		t.Error(err)
+	}
+}
