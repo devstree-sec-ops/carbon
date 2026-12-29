@@ -5,7 +5,7 @@ Set up Ubuntu VMs:
 | Where | Command | What it does |
 | --- | --- | --- |
 | Your machine | `carbon new server <owner>/<name>` | Creates and pushes the private repo of a new server: `carbon.toml`, nginx config and CI/CD |
-| Server, with `sudo` | `sudo carbon install all` | Installs git, Node.js, PM2, pnpm, nginx (+ certbot) and PostgreSQL with the latest scripts from this repo |
+| Server, with `sudo` | `sudo carbon install all` | Installs git, Node.js, PM2, pnpm, Docker, nginx (+ certbot) and PostgreSQL with the latest scripts from this repo |
 | Server, as `ubuntu` | `carbon clone` | Clones every app repo into its path, builds it and starts it |
 | The server's repo | `carbon nginx` | Creates the nginx config of every project with a `domain` |
 | Server, with `sudo` | `sudo carbon deploy` | Puts the nginx config live and gets the certificates |
@@ -89,6 +89,8 @@ port   = 5000
 start  = "docker compose up -d --build"
 ```
 
+In the compose file, publish the port on localhost only (`"127.0.0.1:5000:5000"`): nginx is the way in.
+
 The template has three example projects:
 
 | Project | Type | Port |
@@ -126,13 +128,16 @@ Use the same file on the server and in CloudShell. It holds no passwords, tokens
 
 ## 1. Install server software (server)
 
-Git, Node.js (previous LTS, through nvm), PM2, pnpm, nginx (with certbot) and PostgreSQL 18:
+Git, Node.js (previous LTS, through nvm), PM2, pnpm, Docker, nginx (with certbot) and PostgreSQL 18:
 
 ```bash
 sudo carbon install all
 ```
 
-To install only some of them, name them: `git`, `node`, `nginx`, `postgres`.
+To install only some of them, name them: `git`, `node`, `docker`, `nginx`, `postgres`.
+
+Docker: the user who ran `sudo` may then use it without `sudo`, which is as good as root access. **Log out and back in
+once** after installing, before `carbon clone`.
 
 ## 2. Clone the repos (server)
 

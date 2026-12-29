@@ -144,6 +144,10 @@ func TestStartDocker(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(r.Path, "ran")); string(b) != "compose up -d\n" {
 		t.Errorf("ran %q", b)
 	}
+	os.WriteFile(fake, []byte("#!/bin/bash\necho 'permission denied while trying to connect' >&2; exit 1\n"), 0o755)
+	if _, err := startOne(r, true); err == nil || !strings.Contains(err.Error(), "log out and back in") {
+		t.Errorf("no access: %v", err)
+	}
 	t.Setenv("PATH", t.TempDir())
 	if _, err := startOne(r, true); err == nil || !strings.Contains(err.Error(), "docker is not installed") {
 		t.Errorf("got %v", err)

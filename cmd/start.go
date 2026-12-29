@@ -93,7 +93,14 @@ func startOne(r repos.Repo, fresh bool) (string, error) {
 	}
 	if r.Type == "docker" {
 		if _, err := exec.LookPath("docker"); err != nil {
-			return "", errors.New("docker is not installed on this server")
+			return "", errors.New("docker is not installed: sudo carbon install docker")
+		}
+		if out, err := exec.Command("docker", "info").CombinedOutput(); err != nil {
+			if strings.Contains(string(out), "permission denied") {
+				return "", errors.New("this login may not use docker yet. After sudo carbon install docker, log out and back in")
+			}
+			lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+			return "", fmt.Errorf("docker does not work: %s", lines[len(lines)-1])
 		}
 	}
 	if fresh && r.Start != "" && r.Port != 0 && answers(r.Port) {
