@@ -193,3 +193,20 @@ func TestAWSConfigErrors(t *testing.T) {
 		t.Errorf("aws was called:\n%s", c)
 	}
 }
+
+func TestAWSSetupTwoCopiesOfOneRepo(t *testing.T) {
+	log := fakeAWS(t)
+	o := awsFixtures(t, owners)
+	b, _ := os.ReadFile(o.file)
+	os.WriteFile(o.file, append(b, []byte("[[repo]]\nrepo = \"divyesh-devstree/bucket-backend\"\nname = \"bucket-staging\"\nbranch = \"staging\"\npath = \"/home/ubuntu/project/bucket-staging\"\n")...), 0o644)
+	if err := runAWSSetup(o, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	c := calls(t, log)
+	for _, want := range []string{"--deployment-group-name bucket-staging", "--role-name gh-deploy-devstree-dev-bucket-staging",
+		"repo:divyesh-devstree@222025968/bucket-backend@*:ref:refs/heads/staging", "repo:divyesh-devstree@222025968/bucket-backend@*:ref:refs/heads/development"} {
+		if !strings.Contains(c, want) {
+			t.Errorf("no call containing %q", want)
+		}
+	}
+}

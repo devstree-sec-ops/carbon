@@ -153,3 +153,29 @@ func TestStartDocker(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestTwoCopiesOfOneRepo(t *testing.T) {
+	root, _ := setupRemote(t, "app")
+	startSetup(t)
+	block := func(name, branch, port, path string) string {
+		return "[[repo]]\nrepo = \"owner/app\"\nname = \"" + name + "\"\nbranch = \"" + branch + "\"\npath = \"" + filepath.Join(root, path) +
+			"\"\ntype = \"docker\"\nport = " + port + "\nbuild = \"echo $CARBON_NAME $PORT $COMPOSE_PROJECT_NAME > env; git branch --show-current >> env\"\nstart = \"true\"\n"
+	}
+	old := portWait
+	portWait = 0
+	t.Cleanup(func() { portWait = old })
+	os.WriteFile(filepath.Join(root, "docker"), []byte("#!/bin/bash\n"), 0o755)
+	t.Setenv("PATH", root+":"+os.Getenv("PATH"))
+	f := writeTOML(t, root, block("API.dev", "development", "41001", "dev/api")+block("api-staging", "main", "41002", "staging/api"))
+	if err := runClone(&cloneOpts{}, f); err == nil || !strings.Contains(err.Error(), "2 of 2 apps failed") { // nothing listens in this test
+		t.Fatalf("got %v", err)
+	}
+	for path, want := range map[string]string{
+		"dev/api":     "API.dev 41001 api-dev\ndevelopment\n",
+		"staging/api": "api-staging 41002 api-staging\nmain\n",
+	} {
+		if b, _ := os.ReadFile(filepath.Join(root, path, "env")); string(b) != want {
+			t.Errorf("%s: got %q, want %q", path, b, want)
+		}
+	}
+}

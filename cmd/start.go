@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -24,6 +25,9 @@ func init() {
   1. runs build in its folder
   2. static sites: replaces static_target with the build (static_src), using sudo
      others: runs start, then waits until the app answers on its port
+
+Both commands get PORT and CARBON_NAME (the port and name in carbon.toml), so the same repo can
+run more than once: give each block its own name, path and port.
 
 A failed repo does not stop the others. carbon clone does this for new clones by itself;
 use carbon start after a git pull, or after fixing what failed. It does not pull.`,
@@ -135,7 +139,7 @@ func startOne(r repos.Repo, fresh bool) (string, error) {
 	if r.Type == "docker" {
 		logs = "docker compose logs in " + r.Path
 	}
-	return "", fmt.Errorf("started, but nothing answers on port %d after %s: see %s", r.Port, portWait, logs)
+	return "", fmt.Errorf("started, but nothing answers on port %d after %s: does it listen on $PORT? See %s", r.Port, portWait, logs)
 }
 
 // runIn runs a command from carbon.toml in the repo's folder, with the repo's Node.js version.
@@ -153,9 +157,29 @@ func runIn(r repos.Repo, command string) error {
 		}
 	}
 	c.Env = append(c.Env, "CARBON_NODE="+r.NodeVersion)
+	c.Env = append(c.Env, instanceEnv(r)...)
 	c.Stdout, c.Stderr = os.Stdout, os.Stderr
 	return c.Run()
 }
+
+// instanceEnv tells the commands which copy of the project they run, so one repo can run
+// several times on a server (dev and staging, say).
+func instanceEnv(r repos.Repo) []string {
+	env := []string{"CARBON_NAME=" + r.Name}
+	if r.Port != 0 {
+		env = append(env, fmt.Sprintf("PORT=%d", r.Port))
+	}
+	if r.Type == "docker" {
+		// compose names its containers after the folder, which two copies may share
+		p := strings.TrimLeft(notCompose.ReplaceAllString(strings.ToLower(r.Name), "-"), "-_")
+		if p != "" {
+			env = append(env, "COMPOSE_PROJECT_NAME="+p)
+		}
+	}
+	return env
+}
+
+var notCompose = regexp.MustCompile(`[^a-z0-9_-]+`)
 
 // publish replaces static_target with the build. The target is always a folder of its own
 // inside /var/www/html (checked when carbon.toml is loaded). www-data can't read home

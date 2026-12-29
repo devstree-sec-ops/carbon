@@ -91,6 +91,46 @@ start  = "docker compose up -d --build"
 
 In the compose file, publish the port on localhost only (`"127.0.0.1:5000:5000"`): nginx is the way in.
 
+### The same repo twice (dev and staging)
+
+Add a block for each copy, with its own `name`, `path`, `port` and `domain`. `branch` can differ:
+
+```toml
+[[repo]]
+name   = "api-dev"
+repo   = "devstree-owner/api-server"
+branch = "development"
+path   = "/home/ubuntu/project/api-dev"
+type   = "pm2"
+port   = 4000
+build  = "pnpm install --frozen-lockfile && pnpm run build"
+start  = "pnpm run start:prod"
+domain = "api-dev.example.com"
+
+[[repo]]
+name   = "api-staging"
+repo   = "devstree-owner/api-server"
+branch = "staging"
+path   = "/home/ubuntu/project/api-staging"
+type   = "pm2"
+port   = 4001
+build  = "pnpm install --frozen-lockfile && pnpm run build"
+start  = "pnpm run start:prod"
+domain = "api-staging.example.com"
+```
+
+carbon passes `PORT` and `CARBON_NAME` to `build` and `start`. The project has to use them instead of fixed values,
+or the second copy replaces the first. In `ecosystem.config.cjs`:
+
+```js
+name: `${process.env.CARBON_NAME ?? 'api-server'}:${process.env.PORT ?? 4000}`,
+env: { PORT: process.env.PORT ?? 4000 },
+```
+
+In a compose file, use `"127.0.0.1:${PORT}:5000"` and no `container_name`.
+
+### Template
+
 The template has three example projects:
 
 | Project | Type | Port |
