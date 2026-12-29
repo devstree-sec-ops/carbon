@@ -18,7 +18,7 @@ node_version = "24"
 [[repo]]
 repo = "divyesh-devstree/bucket-backend"
 path = "/home/ubuntu/project/backend/bucket-backend"
-type = "node-pm2"
+type = "pm2"
 port = 8888
 pm2_apps = ["bucket-backend:8888"]
 owner = "divyesh"
@@ -38,6 +38,7 @@ repo = "https://git.devstree.in/team/sub/e-47-punch-in.git"
 branch = "main"
 path = "/home/ubuntu/project/backend/e47"
 type = "docker"
+start = "docker compose up -d --build"
 auth = "ssh"
 deploy = false
 
@@ -149,13 +150,13 @@ branch = "m"
 [[repo]]
 repo = "a/one"
 path = "/x/1"
-type = "node-pm2"
+type = "pm2"
 port = 1000
 domain = "Bad_Name"
 [[repo]]
 repo = "a/two"
 path = "/x/2"
-type = "node-pm2"
+type = "pm2"
 domain = "two.example.com"
 [[repo]]
 repo = "a/three"
@@ -198,5 +199,26 @@ func TestStaticTargetRules(t *testing.T) {
 	}
 	if _, err := Parse("t", []byte(site("one", "dist", "/var/www/html/one/dist", "build = \"x\"\n")+site("onetwo", "dist", "/var/www/html/onetwo", ""))); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestTypes(t *testing.T) {
+	for typ, want := range map[string]string{
+		"type = \"pm2\"":    "",
+		"type = \"static\"": "",
+		"type = \"docker\"\nstart = \"docker compose up -d\"": "",
+		"type = \"docker\"":                 "needs a start command",
+		"type = \"docker\"\nstart = \"  \"": "needs a start command",
+		"type = \"node-pm2\"":               "must be one of pm2, docker, static",
+		"type = \"nextjs-pm2\"":             "must be one of pm2, docker, static",
+	} {
+		_, err := Parse("t", []byte("[[repo]]\nrepo = \"a/b\"\nbranch = \"m\"\npath = \"/x\"\n"+typ+"\n"))
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%q: got %v, want %q", typ, err, want)
+		}
+	}
+	// the type can come from [defaults]
+	if _, err := Parse("t", []byte("[defaults]\ntype = \"docker\"\n[[repo]]\nrepo = \"a/b\"\nbranch = \"m\"\npath = \"/x\"\n")); err == nil {
+		t.Error("docker from [defaults] without a start command accepted")
 	}
 }

@@ -144,7 +144,7 @@ func TestCheck(t *testing.T) {
 
 func TestCheckComparesCarbonTOML(t *testing.T) {
 	root := newRepo(t, "a.example.com")
-	cfg := &repos.Config{Repos: []repos.Repo{{Name: "a", Type: "node-pm2", Port: 7123, Domain: "a.example.com"}}}
+	cfg := &repos.Config{Repos: []repos.Repo{{Name: "a", Type: "pm2", Port: 7123, Domain: "a.example.com"}}}
 	if res, _ := Check(root, cfg); len(res.Errors)+len(res.Warnings) != 0 || res.Domains != 1 {
 		t.Errorf("same port: %+v", res)
 	}

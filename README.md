@@ -71,13 +71,31 @@ One file per server: the server, its AWS account and its repos. It lives in the 
 carbon new server devstree-owner/acme-production
 ```
 
-`carbon.toml` has one example of each type:
+Each project has a `type`, which says what runs it:
+
+| Type | For | Needs |
+| --- | --- | --- |
+| `pm2` | Any Node.js app: NestJS, Express, Next.js | `start` to run it, `port` |
+| `docker` | Anything with a Dockerfile or compose file | `start` (required), `port` |
+| `static` | A frontend build served by nginx | `static_src` and `static_target`, no `start` |
+
+```toml
+[[repo]]
+repo   = "devstree-owner/reports"
+branch = "main"
+path   = "/home/ubuntu/project/reports"
+type   = "docker"
+port   = 5000
+start  = "docker compose up -d --build"
+```
+
+The template has three example projects:
 
 | Project | Type | Port |
 | --- | --- | --- |
 | `admin-panel` | `static` | none, nginx serves the build |
-| `web` | `nextjs-pm2` | 3000 |
-| `api-server` | `node-pm2` | 4000 |
+| `web` | `pm2` | 3000 |
+| `api-server` | `pm2` | 4000 |
 
 Use the same file on the server and in CloudShell. It holds no passwords, tokens or AWS keys.
 

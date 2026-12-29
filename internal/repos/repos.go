@@ -17,8 +17,8 @@ import (
 	toml "github.com/pelletier/go-toml/v2"
 )
 
-// Types of app; each will have its own deploy template.
-var Types = []string{"node-pm2", "nextjs-pm2", "static", "docker"}
+// Types say what runs an app: PM2 (any Node.js app), Docker, or nginx itself for a static build.
+var Types = []string{"pm2", "docker", "static"}
 
 type Server struct {
 	Name          string `toml:"name"`
@@ -301,6 +301,9 @@ func build(f file) (*Config, error) {
 			if path.IsAbs(r.StaticSrc) || path.Clean(r.StaticSrc) != r.StaticSrc || strings.HasPrefix(r.StaticSrc, "..") || r.StaticSrc == "." {
 				bad("%s: static_src %q must be a folder inside the repo, like dist", where, r.StaticSrc)
 			}
+		}
+		if r.Type == "docker" && strings.TrimSpace(r.Start) == "" {
+			bad("%s: a docker project needs a start command, like start = \"docker compose up -d --build\"", where)
 		}
 		if r.Type == "static" && r.Start != "" {
 			bad("%s: a static site has no start command: nginx serves it", where)

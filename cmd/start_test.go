@@ -131,3 +131,21 @@ func TestCloneStartsNewClonesOnly(t *testing.T) {
 		t.Errorf("built %q, want once", b)
 	}
 }
+
+func TestStartDocker(t *testing.T) {
+	dir := startSetup(t)
+	r := app(t, dir, "box")
+	r.Type, r.Start = "docker", "docker compose up -d > ran"
+	fake := filepath.Join(dir, "bin", "docker")
+	os.WriteFile(fake, []byte("#!/bin/bash\necho \"$*\"\n"), 0o755)
+	if msg, err := startOne(r, true); err != nil || msg != "started" {
+		t.Errorf("%q %v", msg, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(r.Path, "ran")); string(b) != "compose up -d\n" {
+		t.Errorf("ran %q", b)
+	}
+	t.Setenv("PATH", t.TempDir())
+	if _, err := startOne(r, true); err == nil || !strings.Contains(err.Error(), "docker is not installed") {
+		t.Errorf("got %v", err)
+	}
+}

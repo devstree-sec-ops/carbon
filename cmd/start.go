@@ -91,6 +91,11 @@ func startOne(r repos.Repo, fresh bool) (string, error) {
 	if exists(filepath.Join(r.Path, ".env.example")) && !exists(filepath.Join(r.Path, ".env")) {
 		return "", fmt.Errorf("create %s/.env first (see .env.example)", r.Path)
 	}
+	if r.Type == "docker" {
+		if _, err := exec.LookPath("docker"); err != nil {
+			return "", errors.New("docker is not installed on this server")
+		}
+	}
 	if fresh && r.Start != "" && r.Port != 0 && answers(r.Port) {
 		return "", fmt.Errorf("port %d is already used by another program", r.Port)
 	}
@@ -119,7 +124,11 @@ func startOne(r repos.Repo, fresh bool) (string, error) {
 			return fmt.Sprintf("running on port %d", r.Port), nil
 		}
 	}
-	return "", fmt.Errorf("started, but nothing answers on port %d after %s: see pm2 logs", r.Port, portWait)
+	logs := "pm2 logs"
+	if r.Type == "docker" {
+		logs = "docker compose logs in " + r.Path
+	}
+	return "", fmt.Errorf("started, but nothing answers on port %d after %s: see %s", r.Port, portWait, logs)
 }
 
 // runIn runs a command from carbon.toml in the repo's folder, with the repo's Node.js version.
